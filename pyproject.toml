@@ -96,3 +96,9 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+markers = [
+    "stress: repeated multiprocess race trials (PATHOLOGY_AI_STRESS_TRIALS, default 3)",
+    "hardkill: SIGKILL recovery tests that run workers in separate interpreters",
+    "cuda: needs an NVIDIA CUDA device; skipped as BLOCKED BY HARDWARE when absent",
+    "multi_gpu: needs two or more NVIDIA CUDA devices; skipped as BLOCKED BY HARDWARE when absent",
+]

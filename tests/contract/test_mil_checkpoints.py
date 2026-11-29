@@ -159,8 +159,11 @@ def test_interrupted_writes_are_not_checkpoints(tmp_path: Path) -> None:
     assert store.find(d.experiment_identity) is None
     with pytest.raises(CheckpointMissingError):
         store.load(d.experiment_identity)
-    store.save(d, TENSORS)  # the interrupted write is replaced
-    assert store.load(d.experiment_identity)[1] == TENSORS
+    # SPEC-009 review decision Q3: a partial checkpoint is preserved, never replaced or repaired.
+    with pytest.raises(CheckpointIntegrityError, match="incomplete checkpoint"):
+        store.save(d, TENSORS)
+    assert sorted(p.name for p in directory.iterdir()) == [WEIGHTS]
+    assert (directory / WEIGHTS).read_bytes() == b"partial"
     (tmp_path / "x").mkdir()
     other = _descriptor(exp=_experiment(name="other"))
     (tmp_path / other.experiment_identity).mkdir()

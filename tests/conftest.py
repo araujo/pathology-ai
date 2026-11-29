@@ -27,6 +27,32 @@ from infrastructure.runtime import FixedClock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+
+def _cuda_devices() -> int:
+    try:
+        import torch
+    except ModuleNotFoundError:
+        return 0
+    return int(torch.cuda.device_count()) if torch.cuda.is_available() else 0
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """SPEC-009 §13: hardware-dependent tests are reported as BLOCKED BY HARDWARE, never passed."""
+    needs = {
+        "cuda": (1, "an NVIDIA CUDA device"),
+        "multi_gpu": (2, "two or more NVIDIA CUDA devices"),
+    }
+    marked = [(i, m) for i in items for m in needs if i.get_closest_marker(m)]
+    if not marked:
+        return
+    available = _cuda_devices()
+    for item, marker in marked:
+        count, what = needs[marker]
+        if available < count:
+            reason = f"BLOCKED BY HARDWARE: needs {what} ({available} available)"
+            item.add_marker(pytest.mark.skipif(True, reason=reason), append=False)
+
+
 IMG = PortSpec("image", IMAGE_PYRAMIDAL_2D, SpatialKind.PYRAMIDAL_2D)
 INVOKE = OperationRef("model.invoke", Version("1"))
 

@@ -28,15 +28,39 @@ Filesystem assumptions (not transactional guarantees):
 * a local POSIX filesystem where `rename` within one directory is atomic and `fsync` on a file
   and on its directory makes data and the directory entry durable. On macOS `F_FULLFSYNC` is
   used when available, because plain `fsync` there does not flush the drive cache;
-* exactly one writer per store. There is no lock: concurrent writers to one store are
-  unsupported. Network filesystems and object stores are out of scope;
+* exactly one writer per store, enforced (SPEC-009 Unit 001): `open` takes an exclusive,
+  fail-fast lock on `<root>/.locks/<store_id>.lock` before anything is checked or created, and
+  the writable store holds it until `close()`. A second writer, in this process or another,
+  gets `EmbeddingStoreBusyError` before any file is touched. The kernel releases the lock when
+  its process ends, also on SIGKILL. Lock files are never truncated, unlinked or replaced; see
+  `infrastructure.locking` for the ownership model and the supported process-start methods;
+* local POSIX filesystems only (`flock`, atomic `rename`). Network filesystems and object stores
+  are out of scope;
 * integrity is SHA-256 over the bytes; it detects corruption, it does not authenticate anyone.
+
+Temporaries are private to their writer (`.<name>.<pid>.<token>.tmp`, created `O_EXCL`).
+Abandoned ones, including the fixed names written before SPEC-009, are removed only by the lock
+holder in `open`. Nothing else in a store directory is ever removed implicitly. The
+`DISCARD_CORRUPT` recovery policy is the only path that drops records, and only when the caller
+chooses it explicitly.
+
+Reader contract (`open_existing`, `NumpyBagSource`): read-only access takes no lock and creates
+no file.
+- Only a `FINALIZED` store is consumable. `finalized_manifest()` returns exactly the manifest
+  body that the same `inspect()` cross-checked against the data, the coordinates, every chunk
+  record and the header.
+- While the protocol is followed, committed bytes never change. Writers write only uncommitted
+  row ranges, and `embeddings.npy` and `level0.npy` are only ever replaced by `rename`, never
+  truncated in place. A reader holding an older mapping therefore keeps valid memory: it sees
+  the old bytes, which no longer verify against new records, and fails closed.
+- `inspect()` on a store being written is a snapshot. Each chunk it reports as committed was
+  re-hashed during that inspection.
+- A reader never learns whether a writer is alive.
 """
 
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -72,6 +96,7 @@ from domain.embedding import (
 )
 from domain.errors import (
     EmbeddingOutputError,
+    EmbeddingStoreBusyError,
     EmbeddingStoreConflictError,
     EmbeddingStoreCorruptError,
     EmbeddingStoreError,
@@ -85,6 +110,16 @@ from domain.image import ChannelOrder
 from domain.model import ModelRef
 from domain.preprocessing import TransformStep
 from domain.provenance import ComponentVersion
+from infrastructure.durable import (
+    TEMPORARY,
+    fsync_path,
+    full_fsync,
+    new_file,
+    replace_atomically,
+    storage_io,
+    temporary_for,
+)
+from infrastructure.locking import ExclusiveFileLock, lock_path
 
 FORMAT = "numpy-npy-directory/1"
 CHUNK_SCHEMA = "pathology-ai.embedding-chunk/1"
@@ -107,36 +142,12 @@ Rows = npt.NDArray[Any]
 # --------------------------------------------------------------------------- durable files
 
 
-_F_FULLFSYNC: int | None = getattr(fcntl, "F_FULLFSYNC", None)
-
-
-def _full_fsync(fd: int) -> None:
-    """`fsync`, upgraded to `F_FULLFSYNC` where the platform offers it (macOS)."""
-    if _F_FULLFSYNC is not None:
-        try:
-            fcntl.fcntl(fd, _F_FULLFSYNC)
-            return
-        except OSError:
-            pass
-    os.fsync(fd)
-
-
-def _fsync_path(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        _full_fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def _atomic_write(path: Path, data: bytes) -> None:
-    tmp = path.with_name(f".{path.name}.tmp")
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        _full_fsync(f.fileno())
-    os.replace(tmp, path)
-    _fsync_path(path.parent)
+# Kept under their historical names: other stores import them.
+_full_fsync = full_fsync
+_fsync_path = fsync_path
+_atomic_write = replace_atomically
+# Names whose abandoned temporaries the lock holder may remove (fixed or unique form).
+_CLEANABLE = frozenset({HEADER, DATA, COORDS, MANIFEST})
 
 
 def _document(body: object) -> bytes:
@@ -272,10 +283,22 @@ def header_from_body(body: dict[str, Any]) -> EmbeddingStoreHeader:
 class NumpyEmbeddingStore:
     """One store directory. Writable stores belong to exactly one writer at a time."""
 
-    def __init__(self, directory: Path, header: EmbeddingStoreHeader, *, writable: bool) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        header: EmbeddingStoreHeader,
+        *,
+        writable: bool,
+        lock: ExclusiveFileLock | None = None,
+    ) -> None:
+        if writable and lock is None:
+            raise EmbeddingStoreConflictError("a writable store needs its writer lock")
         self._dir = directory
         self._header = header
         self._writable = writable
+        self._lock = lock
+        self._manifest_body: dict[str, Any] | None = None
+        self.removed_temporaries: tuple[str, ...] = ()
         self._array: np.memmap[Any, np.dtype[Any]] | None = None
         self._written: dict[int, str] = {}
         self._session_commits: set[int] = set()
@@ -309,11 +332,19 @@ class NumpyEmbeddingStore:
         self.close()
 
     def close(self) -> None:
-        if self._array is not None:
-            if self._writable:
-                self._array.flush()
-            self._array = None
-        self._closed = True
+        """Flush, unmap and release the writer lock (idempotent)."""
+        try:
+            if self._array is not None:
+                if self._writable and not self._closed and self._owns_lock():
+                    self._array.flush()
+                self._array = None
+        finally:
+            self._closed = True
+            if self._lock is not None:
+                self._lock.release()
+
+    def _owns_lock(self) -> bool:
+        return self._lock is not None and self._lock.held
 
     def _require_open(self) -> None:
         if self._closed:
@@ -321,8 +352,9 @@ class NumpyEmbeddingStore:
 
     def _require_writable(self) -> None:
         self._require_open()
-        if not self._writable:
+        if not self._writable or self._lock is None:
             raise EmbeddingStoreConflictError("the store was opened read-only")
+        self._lock.require_owner()
 
     # -------------------------------------------------------------- data access
 
@@ -446,6 +478,7 @@ class NumpyEmbeddingStore:
         done = {c.index for c in committed}
         missing = tuple(i for i in range(self._layout.chunk_count) if i not in done)
         manifest_digest: str | None = None
+        self._manifest_body = None
         manifest_path = self._dir / MANIFEST
         if manifest_path.exists():
             try:
@@ -453,6 +486,7 @@ class NumpyEmbeddingStore:
                 manifest_digest = digest(body)
                 if not corrupt and not missing:
                     self._check_manifest_body(body, self._content(tuple(committed)))
+                    self._manifest_body = body
                 elif not corrupt:
                     raise EmbeddingStoreCorruptError(
                         f"{MANIFEST} exists but chunks {list(missing)} are not committed"
@@ -508,6 +542,9 @@ class NumpyEmbeddingStore:
 
     def verify(self) -> StoreVerification:
         """Complete, verified coverage or a typed error. Re-hashes every committed chunk."""
+        return self._verified()[1]
+
+    def _verified(self) -> tuple[StoreInspection, StoreVerification]:
         ins = self.inspect()
         if ins.corrupt and any(i != MANIFEST_ENTRY for i, _ in ins.corrupt):
             raise EmbeddingStoreCorruptError("; ".join(why for _, why in ins.corrupt))
@@ -518,15 +555,19 @@ class NumpyEmbeddingStore:
             )
         if ins.corrupt:
             raise EmbeddingStoreCorruptError("; ".join(why for _, why in ins.corrupt))
-        return self._content(ins.committed)
+        return ins, self._content(ins.committed)
 
     def finalized_manifest(self) -> dict[str, Any]:
-        """The verified manifest body of a finalized store (raises when not finalized)."""
-        self.verify()
-        path = self._dir / MANIFEST
-        if not path.exists():
+        """The manifest body that this inspection cross-checked against the store.
+
+        It is never re-read after verification, so a manifest that appears or changes
+        concurrently is never returned unchecked.
+        """
+        ins, _ = self._verified()
+        body = self._manifest_body
+        if ins.state is not StoreState.FINALIZED or body is None:
             raise EmbeddingStoreIncompleteError("the store has not been finalized")
-        return _read_document(path)
+        return body
 
     # -------------------------------------------------------------- writes
 
@@ -553,10 +594,11 @@ class NumpyEmbeddingStore:
         if not bool(np.isfinite(array).all()):
             raise EmbeddingOutputError(f"chunk {index} contains non-finite values")
         data = self._data()
-        data[start:stop] = array
-        data.flush()
-        with open(self._dir / DATA, "r+b") as f:
-            _full_fsync(f.fileno())
+        with storage_io(f"write chunk {index} of", self._dir / DATA):
+            data[start:stop] = array
+            data.flush()
+            with open(self._dir / DATA, "r+b") as f:
+                full_fsync(f.fileno())
         self._written[index] = self._chunk_sha(index)
 
     def commit_chunk(self, index: int) -> ChunkCommit:
@@ -569,7 +611,8 @@ class NumpyEmbeddingStore:
         commit = self._commit(index)
         if commit.rows_sha256 != written:
             raise EmbeddingStoreCorruptError(f"chunk {index} changed between write and commit")
-        _atomic_write(self._chunk_path(index), _document(self._commit_body(commit)))
+        with storage_io(f"commit chunk {index} of", self._dir):
+            replace_atomically(self._chunk_path(index), _document(self._commit_body(commit)))
         del self._written[index]
         self._known_committed().add(index)
         self._session_commits.add(index)
@@ -603,13 +646,19 @@ class NumpyEmbeddingStore:
             raise EmbeddingStoreConflictError(
                 "the store is already finalized with another manifest"
             )
-        _atomic_write(path, _document(manifest))
+        with storage_io("finalize", path):
+            replace_atomically(path, _document(manifest))
 
     # -------------------------------------------------------------- recovery
 
     def discard_unverified(self, inspection: StoreInspection) -> None:
-        """Explicit recovery: drop what failed verification so it is recomputed."""
+        """Explicit recovery (`DISCARD_CORRUPT` only): drop what failed verification so it is
+        recomputed. Data and coordinates are replaced by rename, never truncated in place."""
         self._require_writable()
+        with storage_io("discard unverified chunks of", self._dir):
+            self._discard_unverified(inspection)
+
+    def _discard_unverified(self, inspection: StoreInspection) -> None:
         entries = {i for i, _ in inspection.corrupt}
         if DATA_ENTRY in entries:
             self._array = None
@@ -667,23 +716,62 @@ def _coords(header: EmbeddingStoreHeader) -> npt.NDArray[np.float64]:
 
 
 def _write_coords(directory: Path, header: EmbeddingStoreHeader) -> None:
-    tmp = directory / f".{COORDS}.tmp"
-    with open(tmp, "wb") as f:
+    tmp = temporary_for(directory / COORDS)
+    with new_file(tmp) as f:
         np.save(f, _coords(header), allow_pickle=False)
-        f.flush()
-        _full_fsync(f.fileno())
-    os.replace(tmp, directory / COORDS)
+    try:
+        os.replace(tmp, directory / COORDS)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
 
 
 def _allocate(directory: Path, header: EmbeddingStoreHeader) -> None:
+    """A zero-filled data file, built privately and renamed into place. The live path is never
+    truncated: a reader that has the previous file mapped keeps valid memory."""
     lay = header.layout
-    array = np.lib.format.open_memmap(
-        directory / DATA, mode="w+", dtype=np.dtype(lay.dtype), shape=(lay.rows, lay.dim)
-    )
-    array.flush()
-    del array
-    with open(directory / DATA, "r+b") as f:
-        _full_fsync(f.fileno())
+    tmp = temporary_for(directory / DATA)
+    with new_file(tmp):
+        pass  # exclusive creation; `open_memmap` then sizes it in place
+    try:
+        array = np.lib.format.open_memmap(
+            tmp, mode="w+", dtype=np.dtype(lay.dtype), shape=(lay.rows, lay.dim)
+        )
+        array.flush()
+        del array
+        with open(tmp, "r+b") as f:
+            full_fsync(f.fileno())
+        os.replace(tmp, directory / DATA)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+    fsync_path(directory)
+
+
+def _remove_abandoned_temporaries(directory: Path) -> tuple[str, ...]:
+    """Remove temporaries of store files left by dead writers. Call only under the lock."""
+    removed: list[str] = []
+    for folder in (directory, directory / CHUNKS):
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.iterdir()):
+            m = TEMPORARY.fullmatch(path.name)
+            if m is None or not path.is_file() or path.is_symlink():
+                continue
+            target = m.group("target")
+            in_chunks = folder.name == CHUNKS and folder != directory
+            if (in_chunks and _CHUNK_FILE.fullmatch(target)) or (
+                not in_chunks and target in _CLEANABLE
+            ):
+                path.unlink()
+                removed.append(str(path.relative_to(directory)))
+    if removed:
+        fsync_path(directory)
+        if (directory / CHUNKS).is_dir():
+            fsync_path(directory / CHUNKS)
+    return tuple(removed)
 
 
 class NumpyEmbeddingStoreProvider:
@@ -708,7 +796,31 @@ class NumpyEmbeddingStoreProvider:
     def open(
         self, header: EmbeddingStoreHeader, *, recovery: RecoveryPolicy
     ) -> NumpyEmbeddingStore:
+        """The writable store, holding its exclusive writer lock (released by `close()`)."""
         directory = self._directory(header.store_id)
+        lock = ExclusiveFileLock(
+            lock_path(self._root, header.store_id),
+            what=f"embedding store {header.store_id}",
+            busy=EmbeddingStoreBusyError,
+        )
+        lock.acquire()
+        try:
+            with storage_io("open embedding store", directory):
+                removed = _remove_abandoned_temporaries(directory)
+                store = self._open_locked(header, recovery, directory, lock)
+            store.removed_temporaries = removed
+            return store
+        except BaseException:
+            lock.release()
+            raise
+
+    def _open_locked(
+        self,
+        header: EmbeddingStoreHeader,
+        recovery: RecoveryPolicy,
+        directory: Path,
+        lock: ExclusiveFileLock,
+    ) -> NumpyEmbeddingStore:
         if (directory / HEADER).exists():
             body = _read_document(directory / HEADER)
             if body.get("schema_version") != EMBEDDING_STORE_SCHEMA:
@@ -724,7 +836,7 @@ class NumpyEmbeddingStoreProvider:
                     )
             if digest(body) != header.digest:
                 raise EmbeddingStoreIncompatibleError("the existing store maps other patches")
-            store = NumpyEmbeddingStore(directory, header, writable=True)
+            store = NumpyEmbeddingStore(directory, header, writable=True, lock=lock)
             ins = store.inspect()
             if ins.corrupt:
                 if recovery is RecoveryPolicy.RESUME_VERIFIED:
@@ -747,9 +859,9 @@ class NumpyEmbeddingStoreProvider:
         (directory / CHUNKS).mkdir(exist_ok=True)
         _allocate(directory, header)
         _write_coords(directory, header)
-        _atomic_write(directory / HEADER, _document(header))
-        _fsync_path(self._root)
-        return NumpyEmbeddingStore(directory, header, writable=True)
+        replace_atomically(directory / HEADER, _document(header))
+        fsync_path(self._root)
+        return NumpyEmbeddingStore(directory, header, writable=True, lock=lock)
 
     def open_existing(self, store_id: str) -> NumpyEmbeddingStore:
         directory = self._directory(store_id)

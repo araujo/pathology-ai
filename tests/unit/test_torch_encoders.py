@@ -293,6 +293,7 @@ def test_uni_rejects_wrong_shapes_in_a_vit_l_layout(
         factory.create(cfg)
 
 
+@pytest.mark.cuda
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available: AC-012 unverified")
 def test_cuda_inference_matches_cpu_within_tolerance(ckpt: tuple[Path, str]) -> None:
     cpu, cuda = _create(*ckpt), _create(*ckpt, device="cuda")

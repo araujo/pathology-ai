@@ -7,6 +7,7 @@ plugin concern and never leak into ports or the domain.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
@@ -581,6 +582,12 @@ class MILModelFactory(Protocol):
 @runtime_checkable
 class MILCheckpointStore(Protocol):
     """Durable, integrity-checked checkpoints keyed by experiment identity (SPEC-007 §11)."""
+
+    def claim(self, experiment_identity: str) -> AbstractContextManager[None]:
+        """Exclusive, fail-fast claim on one experiment for the `with` block (SPEC-009).
+        Contention raises `ExperimentBusyError`; an incomplete target raises
+        `CheckpointIntegrityError` and is preserved."""
+        ...
 
     def find(self, experiment_identity: str) -> CheckpointDescriptor | None:
         """The verified descriptor of a complete checkpoint, or None when there is none."""

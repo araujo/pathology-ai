@@ -316,6 +316,29 @@ class EmbeddingStoreConflictError(EmbeddingStoreError):
     code = "EMBEDDING_STORE_CONFLICT"
 
 
+class EmbeddingStoreBusyError(EmbeddingStoreError):
+    """Another writer holds the store's exclusive lock (SPEC-009). Fail fast; never waits."""
+
+    code = "EMBEDDING_STORE_BUSY"
+
+
+# --------------------------------------------------------------------------- durable storage
+
+
+class StorageLockError(DomainError):
+    """A writer lock cannot be trusted or used: the lock file was replaced, the filesystem does
+    not support `flock`, or the lock is used by a process that does not own it (after fork)."""
+
+    code = "STORAGE_LOCK"
+
+
+class StorageIOError(DomainError, OSError):
+    """An operating-system I/O failure while writing a durable artifact (for example ENOSPC,
+    EIO, EROFS or EACCES). It is also an `OSError` and keeps `errno`."""
+
+    code = "STORAGE_IO"
+
+
 # --------------------------------------------------------------------------- foundation models
 
 
@@ -428,6 +451,12 @@ class ExperimentConflictError(DomainError):
     results; it is never overwritten."""
 
     code = "EXPERIMENT_CONFLICT"
+
+
+class ExperimentBusyError(DomainError):
+    """Another holder claims the experiment (SPEC-009). Fail fast; retries belong to the caller."""
+
+    code = "EXPERIMENT_BUSY"
 
 
 class ModelSelectionError(DomainError):

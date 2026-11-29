@@ -279,6 +279,14 @@ class MILTrainingService:
         self, experiment: ExperimentSpec, dataset: MILDatasetManifest, split: SplitManifest
     ) -> TrainingOutcome:
         self._bind(experiment, dataset, split)
+        # The claim is taken before the lookup and held through publication (SPEC-009): a
+        # concurrent duplicate fails fast with `ExperimentBusyError` instead of training too.
+        with self._checkpoints.claim(experiment.identity):
+            return self._train_claimed(experiment, dataset, split)
+
+    def _train_claimed(
+        self, experiment: ExperimentSpec, dataset: MILDatasetManifest, split: SplitManifest
+    ) -> TrainingOutcome:
         existing = self._checkpoints.find(experiment.identity)
         if existing is not None:
             return TrainingOutcome(existing, reused=True, measurements=None)
