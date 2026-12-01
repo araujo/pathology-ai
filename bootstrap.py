@@ -54,6 +54,7 @@ from plugins.mil import ATTENTION_MIL, MEAN_POOLING, TorchMILFactory
 from plugins.mil.batching import NumpyBatchBuilder
 from plugins.models.checkpoints import CheckpointLocator
 from plugins.models.fixture import TorchFixtureFactory
+from plugins.models.runtime_profile import RuntimeProfileObserver
 from plugins.models.uni import UniFactory
 from plugins.preprocessing.detection import SaturationOtsuDetector
 from plugins.preprocessing.operations import (
@@ -309,5 +310,7 @@ def build_mil(store_roots: Sequence[Path], checkpoint_root: Path) -> MILServices
             batches=NumpyBatchBuilder(),
             architectures=architectures,
             checkpoints=DirectoryCheckpointStore(checkpoint_root),
+            # Identity version 2 observes the real runtime; never a configured profile.
+            observer=RuntimeProfileObserver(),
         ),
     )

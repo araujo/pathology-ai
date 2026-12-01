@@ -17,9 +17,11 @@ from domain.capabilities import PreprocessingRequirements
 from domain.cohort import CohortObservations
 from domain.dataset import DatasetDefinition, DatasetVersion, DatasetVersionRef, Label
 from domain.embedding import (
+    AnyEmbeddingManifest,
     ChunkCommit,
     DurableStoreReference,
     EmbeddingManifest,
+    EmbeddingManifestV2,
     EmbeddingMetrics,
     EmbeddingStoreHeader,
     EncoderIdentity,
@@ -29,6 +31,7 @@ from domain.embedding import (
     StoreInspection,
     StoreVerification,
 )
+from domain.execution import ExecutionPlacement, ExecutionProfile, ExecutionProvenance
 from domain.foundation import EncoderDescriptor, EncoderRuntimeReport
 from domain.geometry import Level0Rect, LevelRect
 from domain.ids import ArtifactId, DatasetId, ImageId, JobId, RunId
@@ -37,7 +40,7 @@ from domain.kinds import DataKind
 from domain.manifest import PatchManifest
 from domain.mil import BagSelection, EmbeddingBagInfo
 from domain.mil_training import (
-    CheckpointDescriptor,
+    AnyCheckpointDescriptor,
     LossKind,
     MILArchitectureDescriptor,
     MILModelSpec,
@@ -432,7 +435,7 @@ class EmbeddingStore(Protocol):
 
     def verify(self) -> StoreVerification: ...
 
-    def finalize(self, manifest: EmbeddingManifest) -> None: ...
+    def finalize(self, manifest: AnyEmbeddingManifest) -> None: ...
 
     def read_rows(self, start: int, stop: int) -> object: ...
 
@@ -461,6 +464,18 @@ class EmbeddingBagPayload:
     """
 
     manifest: EmbeddingManifest
+    store: DurableStoreReference
+    metrics: EmbeddingMetrics
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingBagPayloadV2:
+    """What `embed.patches` returns under identity version 2 (SPEC-009 Unit 002).
+
+    It is a separate type, so v1 consumers never receive a v2 manifest unknowingly.
+    """
+
+    manifest: EmbeddingManifestV2
     store: DurableStoreReference
     metrics: EmbeddingMetrics
 
@@ -580,6 +595,35 @@ class MILModelFactory(Protocol):
 
 
 @runtime_checkable
+class RuntimeObserver(Protocol):
+    """Observes the execution profile and placement of a device (SPEC-009 Unit 002).
+
+    Production code obtains profiles **only** from a runtime observer. Profiles are never read
+    from configuration. Test observers produce `ProfileSource.SYNTHETIC` profiles, which never
+    equal runtime ones.
+    """
+
+    def observe(
+        self, device: str, frameworks: tuple[str, ...]
+    ) -> tuple[ExecutionProfile, ExecutionPlacement]:
+        """`frameworks` names the packages that execute the numerics (numpy is always added)."""
+        ...
+
+
+@runtime_checkable
+class ProvenanceRecorder(Protocol):
+    """Append-only operational provenance linked to an artifact identity (SPEC-009 Unit 002)."""
+
+    def record_provenance(self, record: ExecutionProvenance) -> str:
+        """Persist one record as a new file; never overwrites another. Returns its location."""
+        ...
+
+    def provenance(self, artifact_identity: str) -> tuple[ExecutionProvenance, ...]:
+        """Every verified record for one artifact identity, oldest first."""
+        ...
+
+
+@runtime_checkable
 class MILCheckpointStore(Protocol):
     """Durable, integrity-checked checkpoints keyed by experiment identity (SPEC-007 §11)."""
 
@@ -589,18 +633,18 @@ class MILCheckpointStore(Protocol):
         `CheckpointIntegrityError` and is preserved."""
         ...
 
-    def find(self, experiment_identity: str) -> CheckpointDescriptor | None:
+    def find(self, experiment_identity: str) -> AnyCheckpointDescriptor | None:
         """The verified descriptor of a complete checkpoint, or None when there is none."""
         ...
 
-    def save(self, descriptor: CheckpointDescriptor, tensors: tuple[ModelTensor, ...]) -> None:
+    def save(self, descriptor: AnyCheckpointDescriptor, tensors: tuple[ModelTensor, ...]) -> None:
         """Write atomically. An existing checkpoint of the same experiment must be identical;
         a location holding another experiment is never overwritten."""
         ...
 
     def load(
         self, experiment_identity: str
-    ) -> tuple[CheckpointDescriptor, tuple[ModelTensor, ...]]: ...
+    ) -> tuple[AnyCheckpointDescriptor, tuple[ModelTensor, ...]]: ...
 
 
 # --------------------------------------------------------------------------- cohorts (SPEC-008)
@@ -711,6 +755,7 @@ __all__ = [
     "DetectorResult",
     "EMBEDDING_STORE_EXTRA",
     "EmbeddingBagPayload",
+    "EmbeddingBagPayloadV2",
     "EmbeddingBagSource",
     "EmbeddingEncoder",
     "EmbeddingEncoderFactory",

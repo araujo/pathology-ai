@@ -35,3 +35,26 @@ def test_artifact_directories_hold_exactly_the_v1_file_set() -> None:
         assert files - chunks == {"header.json", "embeddings.npy", "level0.npy", "manifest.json"}
         assert all(Path(f).name[0] != "." for f in files)
     assert set(g["mil"]["checkpoint_files"]) == {"weights.bin", "checkpoint.json"}
+
+
+# --------------------------------------------------------------------------- SPEC-009 Unit 002
+
+
+def test_v2_goldens_reproduce(tmp_path: Path) -> None:
+    """T11: v2 canonical forms and identities, pinned with Unit 002 (synthetic profiles)."""
+    from tests.identity_goldens import GOLDENS_V2, compute_goldens_v2
+
+    expected = json.loads(GOLDENS_V2.read_text(encoding="utf-8"))
+    actual = json.loads(json.dumps(compute_goldens_v2(tmp_path)))
+    for section in expected:
+        assert actual[section] == expected[section], section
+
+
+def test_v1_and_v2_identities_never_coincide() -> None:
+    """Version-domain separation: the same content gets distinct v1 and v2 identities."""
+    from tests.identity_goldens import GOLDENS_V2
+
+    v1 = json.loads(GOLDENS.read_text(encoding="utf-8"))["pipeline_store"]
+    v2 = json.loads(GOLDENS_V2.read_text(encoding="utf-8"))["pipeline_v2"]
+    assert v1["content_digest"] == v2["content_digest"]  # identical embedding bytes
+    assert v1["store_id"] != v2["store_id"] and v1["run_identity"] != v2["run_identity"]

@@ -96,6 +96,18 @@ The profile records what the runtime reports. On CUDA, the product name and comp
 - **Q10:** the exact GPU product name **and** the compute capability are both bound.
 - **Q11:** the CPU and MPS compatibility fields are not decided here. They are defined during the Unit 002 architecture review; the CPU and MPS rows of D2 are placeholders until then.
 
+### D9 — Unit 002 review decisions (2026-11-30)
+
+- **Q-A1:** the `pai-emb-` and `pai-milexp-` prefixes are kept. Every v2 digest is domain-separated (`{"domain": "<schema>/2", …}`), so v1 and v2 identities are computed over structurally different inputs; a match would require a SHA-256 collision. This is domain separation, not a claim that collisions are mathematically impossible.
+- **Q-A4:** CPU profiles bind the configured thread settings. These are configuration, not measured BLAS parallelism.
+- **Q-A5:** MPS profiles bind the complete macOS version and build.
+- **Q-A6:** the driver comes from runtime facilities and `nvidia-smi`. A missing or ambiguous observation fails closed.
+- **Q-A7:** cuBLAS is the version actually loaded, never inferred from the CUDA version. If it is unobservable, the profile is refused.
+- **Q-A8:** NumPy is part of every profile.
+- **Q-A10:** exact runtime GPU model strings, and no heuristic equivalence.
+- **Placement is provenance.** It is persisted append-only and linked to the artifact identity (SPEC-009 Unit 002 §8).
+- **No bitwise claim.** A shared compatibility profile is never presented as proof of bitwise numerical equivalence between physical devices.
+
 ## Consequences
 
 ### Benefits

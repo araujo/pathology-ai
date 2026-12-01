@@ -34,8 +34,9 @@ from domain.errors import (
     ModelInputContractError,
     ResolutionMismatchError,
 )
+from domain.execution import DEVICE_KINDS, ExecutionProfile
 from domain.geometry import Level0Rect, LevelRect, PixelSpacing
-from domain.hashing import digest, short_digest
+from domain.hashing import digest, short_digest, to_canonical
 from domain.ids import ImageId
 from domain.image import ChannelOrder
 from domain.manifest import PatchManifest, PixelStorage
@@ -47,6 +48,15 @@ from domain.provenance import ComponentVersion
 
 EMBEDDING_MANIFEST_SCHEMA = "pathology-ai.embedding-manifest/1"
 EMBEDDING_STORE_SCHEMA = "pathology-ai.embedding-store/1"
+# SPEC-009 Unit 002: the device ordinal is replaced by the device kind and the execution
+# profile. v1 types, digests and parsers are unchanged; v2 is a separate, explicit domain.
+EMBEDDING_MANIFEST_SCHEMA_V2 = "pathology-ai.embedding-manifest/2"
+EMBEDDING_STORE_SCHEMA_V2 = "pathology-ai.embedding-store/2"
+RUN_IDENTITY_DOMAIN_V2 = "pathology-ai.embedding-run-identity/2"
+STORE_SCHEMAS = {
+    EMBEDDING_STORE_SCHEMA: EMBEDDING_MANIFEST_SCHEMA,
+    EMBEDDING_STORE_SCHEMA_V2: EMBEDDING_MANIFEST_SCHEMA_V2,
+}
 EMBEDDING_NOTICE = (
     "embedding extraction only: no prediction was made; embeddings are not diagnoses, and "
     "embeddings from a synthetic reference encoder carry no biological or clinical meaning"
@@ -827,6 +837,53 @@ class EmbeddingRunIdentity:
         return short_digest(self, "emb")
 
 
+@dataclass(frozen=True, slots=True)
+class EmbeddingRunIdentityV2:
+    """v2 run identity (`embedding-store/2`): every v1 field except the raw device string, which
+    becomes the device kind plus the observed execution profile (SPEC-009 Unit 002).
+
+    The digest is domain-separated (`RUN_IDENTITY_DOMAIN_V2`): it hashes a structurally different
+    input from any v1 identity, so a v1/v2 match would need a SHA-256 collision. That is
+    separation, not mathematical impossibility. The GPU ordinal and every other placement
+    detail are not part of it.
+    """
+
+    image_id: ImageId
+    source_integrity: str | None
+    scene: int
+    plan_digest: str
+    patch_manifest_digest: str
+    records_digest: str
+    encoder: EncoderIdentity
+    input_spec: ModelInputSpec
+    transforms: TransformChain
+    precision: Precision
+    device_kind: str
+    execution_profile: ExecutionProfile
+    schema_version: str = EMBEDDING_STORE_SCHEMA_V2
+
+    def __post_init__(self) -> None:
+        if self.schema_version != EMBEDDING_STORE_SCHEMA_V2:
+            raise InvalidManifestError(f"not a v2 run identity: {self.schema_version!r}")
+        if self.device_kind not in DEVICE_KINDS:
+            raise InvalidManifestError(f"unknown device kind {self.device_kind!r}")
+        if self.execution_profile.device_kind != self.device_kind:
+            raise InvalidManifestError("the execution profile is for another device kind")
+        if not self.execution_profile.complete:
+            raise InvalidManifestError("a v2 identity needs a complete execution profile")
+
+    @property
+    def value(self) -> str:
+        return digest({"domain": RUN_IDENTITY_DOMAIN_V2, "identity": to_canonical(self)})
+
+    @property
+    def store_id(self) -> str:
+        return f"pai-emb-{self.value[:32]}"
+
+
+AnyRunIdentity = EmbeddingRunIdentity | EmbeddingRunIdentityV2
+
+
 # --------------------------------------------------------------------------- durable store
 
 
@@ -879,14 +936,19 @@ class EmbeddingStoreHeader:
     """Everything a store needs to be created or reopened and checked for compatibility."""
 
     store_id: str
-    identity: EmbeddingRunIdentity
+    identity: EmbeddingRunIdentity | EmbeddingRunIdentityV2
     layout: StoreLayout
     records: tuple[EmbeddingRecord, ...]
     schema_version: str = EMBEDDING_STORE_SCHEMA
 
     def __post_init__(self) -> None:
-        if self.schema_version != EMBEDDING_STORE_SCHEMA:
+        if self.schema_version not in STORE_SCHEMAS:
             raise InvalidManifestError(f"unsupported store schema {self.schema_version!r}")
+        if self.identity.schema_version != self.schema_version:
+            raise InvalidManifestError(
+                f"store schema {self.schema_version!r} does not match its run identity "
+                f"({self.identity.schema_version!r}); v1 and v2 are never mixed"
+            )
         if self.store_id != self.identity.store_id:
             raise InvalidManifestError("store id does not derive from the run identity")
         if len(self.records) != self.layout.rows:
@@ -1042,6 +1104,75 @@ class EmbeddingManifest:
     def embedding_identity(self) -> str:
         """Run identity bound to the stored content: equal only for equal embeddings."""
         return embedding_identity(self.run_identity, self.content_digest)
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingManifestV2:
+    """v2 manifest (`embedding-manifest/2`): the v1 fields with `device` replaced by the device
+    kind and the execution profile. It holds no placement (ordinal, host, worker): MIL datasets
+    bind the manifest digest, so placement here would leak into experiment identities."""
+
+    image_id: ImageId
+    source_integrity: str | None
+    scene: int
+    pipeline: PipelineRef | None
+    reader: ComponentVersion
+    backend: ComponentVersion
+    operation: ComponentVersion
+    plan_digest: str
+    patch_manifest_digest: str
+    patch_manifest_schema: str
+    patch_pixel_storage: PixelStorage
+    run_identity: str
+    encoder: EncoderIdentity
+    input_spec: ModelInputSpec
+    transforms: TransformChain
+    resolution: ResolutionRecord
+    precision: Precision
+    device_kind: str
+    execution_profile: ExecutionProfile
+    embedding_dim: int
+    embedding_dtype: str
+    row_count: int
+    records: tuple[EmbeddingRecord, ...]
+    store: StoreDescriptor
+    content_digest: str
+    status: StoreState
+    limitations: tuple[str, ...]
+    schema_version: str = EMBEDDING_MANIFEST_SCHEMA_V2
+    notice: str = EMBEDDING_NOTICE
+
+    def __post_init__(self) -> None:
+        if self.schema_version != EMBEDDING_MANIFEST_SCHEMA_V2:
+            raise InvalidManifestError(f"not a v2 manifest: {self.schema_version!r}")
+        if self.store.schema_version != EMBEDDING_STORE_SCHEMA_V2:
+            raise InvalidManifestError("a v2 manifest describes a v2 store only")
+        if self.execution_profile.device_kind != self.device_kind:
+            raise InvalidManifestError("the execution profile is for another device kind")
+        if self.status is not StoreState.FINALIZED:
+            raise InvalidManifestError("an embedding manifest describes a finalized store only")
+        if self.row_count != len(self.records) or self.row_count < 1:
+            raise InvalidManifestError("row count does not match the embedding records")
+        validate_records(self.records)
+        if (self.embedding_dim, self.embedding_dtype) != (
+            self.encoder.output_dim,
+            self.encoder.output_dtype,
+        ):
+            raise InvalidManifestError("embedding schema differs from the encoder output")
+        if not self.content_digest:
+            raise InvalidManifestError("a finalized manifest needs a content digest")
+
+    @property
+    def manifest_digest(self) -> str:
+        # The document digest; the schema field inside the body separates it from v1.
+        return digest(self)
+
+    @property
+    def embedding_identity(self) -> str:
+        return embedding_identity(self.run_identity, self.content_digest)
+
+
+AnyEmbeddingManifest = EmbeddingManifest | EmbeddingManifestV2
 
 
 def embedding_identity(run_identity: str, content_digest: str) -> str:

@@ -33,7 +33,8 @@ from domain.errors import (
     InvalidManifestError,
     ModelInputContractError,
 )
-from domain.hashing import digest, short_digest
+from domain.execution import DEVICE_KINDS, ExecutionProfile
+from domain.hashing import digest, short_digest, to_canonical
 from domain.ids import ImageId
 from domain.metrics import DECISION_RULE, SELECTABLE_METRICS
 from domain.mil import BagPolicy, BagSelection, MILTask, Partition
@@ -41,6 +42,11 @@ from domain.pipeline import ConfigValue
 from domain.task import TaskRef
 
 MIL_CHECKPOINT_SCHEMA = "pathology-ai.mil-checkpoint/1"
+# SPEC-009 Unit 002: experiments without the GPU ordinal, bound to the execution profile.
+MIL_EXPERIMENT_SCHEMA_V2 = "pathology-ai.mil-experiment/2"
+MIL_CHECKPOINT_SCHEMA_V2 = "pathology-ai.mil-checkpoint/2"
+EXPERIMENT_IDENTITY_DOMAIN_V2 = "pathology-ai.mil-experiment-identity/2"
+CHECKPOINT_IDENTITY_DOMAIN_V2 = "pathology-ai.mil-checkpoint-identity/2"
 SLIDE_PREDICTION_SCHEMA = "pathology-ai.slide-prediction/1"
 VALIDATION_LOSS = "validation_loss"
 PREDICTION_NOTICE = (
@@ -384,21 +390,130 @@ class CheckpointDescriptor:
 
     def require_accepts(self, compatibility_key: str, feature_dim: int, task: MILTask) -> None:
         """Fail closed unless bags and task match what the model was trained on."""
-        exp = self.experiment
-        if compatibility_key != exp.compatibility_key:
-            raise EmbeddingCompatibilityError(
-                f"the model was trained on embeddings {exp.compatibility_key}; these bags are "
-                f"{compatibility_key}"
+        _require_accepts(self.experiment, compatibility_key, feature_dim, task)
+
+
+def _require_accepts(
+    exp: ExperimentSpec | ExperimentSpecV2, compatibility_key: str, feature_dim: int, task: MILTask
+) -> None:
+    """Fail closed unless bags and task match what the model was trained on."""
+    if compatibility_key != exp.compatibility_key:
+        raise EmbeddingCompatibilityError(
+            f"the model was trained on embeddings {exp.compatibility_key}; these bags are "
+            f"{compatibility_key}"
+        )
+    if feature_dim != exp.model.feature_dim:
+        raise CheckpointIncompatibleError(
+            f"the model accepts {exp.model.feature_dim} features, the bags have {feature_dim}"
+        )
+    if task != exp.task:
+        raise CheckpointIncompatibleError(
+            f"the model predicts {exp.task.task_id}@{exp.task.version} "
+            f"{list(exp.task.classes)}, not {task.task_id}@{task.version} {list(task.classes)}"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentSpecV2:
+    """v2 experiment (`mil-experiment/2`): every v1 scientific and training field, with the
+    device reduced to its kind and the execution profile in place of `runtime`.
+
+    The GPU ordinal is not part of it. The device a worker actually uses is passed at run time
+    (the placement) and recorded as provenance. Equivalent workers therefore derive the same
+    identity, while different profiles derive different ones. An equal profile does not prove
+    bitwise equality between physical devices.
+    """
+
+    name: str
+    task: MILTask
+    model: MILModelSpec
+    training: TrainingConfig
+    dataset_ref: str
+    dataset_digest: str
+    split_digest: str
+    compatibility_policy: str
+    compatibility_key: str
+    loss: LossKind
+    execution_profile: ExecutionProfile
+    schema_version: str = MIL_EXPERIMENT_SCHEMA_V2
+
+    def __post_init__(self) -> None:
+        if self.schema_version != MIL_EXPERIMENT_SCHEMA_V2:
+            raise ModelInputContractError(f"not a v2 experiment: {self.schema_version!r}")
+        if self.model.num_outputs != self.task.num_outputs:
+            raise ModelInputContractError(
+                f"the model has {self.model.num_outputs} outputs; task "
+                f"{self.task.task_id} needs {self.task.num_outputs}"
             )
-        if feature_dim != exp.model.feature_dim:
-            raise CheckpointIncompatibleError(
-                f"the model accepts {exp.model.feature_dim} features, the bags have {feature_dim}"
+        if self.loss is not loss_for(self.task):
+            raise ModelInputContractError(f"loss {self.loss} does not fit the task type")
+        if self.training.device not in DEVICE_KINDS:
+            raise ModelInputContractError(
+                f"a v2 experiment declares a device kind ({', '.join(DEVICE_KINDS)}), not "
+                f"{self.training.device!r}; the concrete device is passed at run time"
             )
-        if task != exp.task:
-            raise CheckpointIncompatibleError(
-                f"the model predicts {exp.task.task_id}@{exp.task.version} "
-                f"{list(exp.task.classes)}, not {task.task_id}@{task.version} {list(task.classes)}"
-            )
+        if self.execution_profile.device_kind != self.training.device:
+            raise ModelInputContractError("the execution profile is for another device kind")
+        if not self.execution_profile.complete:
+            raise ModelInputContractError("a v2 experiment needs a complete execution profile")
+        if self.compatibility_policy != "exact@2":
+            raise ModelInputContractError("a v2 experiment trains on an exact@2 dataset only")
+
+    @property
+    def identity(self) -> str:
+        value = digest({"domain": EXPERIMENT_IDENTITY_DOMAIN_V2, "experiment": to_canonical(self)})
+        return f"pai-milexp-{value[:32]}"
+
+
+AnyExperimentSpec = ExperimentSpec | ExperimentSpecV2
+
+
+@dataclass(frozen=True, slots=True)
+class CheckpointDescriptorV2:
+    """v2 checkpoint (`mil-checkpoint/2`): the v1 descriptor for a v2 experiment. It holds no
+    placement, so bit-identical weights from equivalent workers share one checkpoint id. The
+    file set is unchanged (`weights.bin`, `checkpoint.json`)."""
+
+    experiment: ExperimentSpecV2
+    experiment_identity: str
+    tensors: tuple[TensorEntry, ...]
+    weights_sha256: str
+    weights_bytes: int
+    history: TrainingHistory
+    parameter_count: int
+    limitations: tuple[str, ...]
+    schema_version: str = MIL_CHECKPOINT_SCHEMA_V2
+
+    def __post_init__(self) -> None:
+        if self.schema_version != MIL_CHECKPOINT_SCHEMA_V2:
+            raise CheckpointIncompatibleError(f"not a v2 checkpoint: {self.schema_version!r}")
+        if self.experiment_identity != self.experiment.identity:
+            raise CheckpointIncompatibleError("checkpoint experiment identity does not re-derive")
+        names = [t.name for t in self.tensors]
+        if names != sorted(set(names)) or not names:
+            raise CheckpointIncompatibleError("checkpoint tensors must be sorted and unique")
+        offset = 0
+        for t in self.tensors:
+            if t.offset != offset or t.nbytes < 0:
+                raise CheckpointIncompatibleError(f"tensor {t.name} is not contiguous in the file")
+            offset += t.nbytes
+        if offset != self.weights_bytes:
+            raise CheckpointIncompatibleError("tensor sizes do not add up to the weights file")
+
+    @property
+    def digest(self) -> str:
+        return digest(self)
+
+    @property
+    def checkpoint_id(self) -> str:
+        value = digest({"domain": CHECKPOINT_IDENTITY_DOMAIN_V2, "checkpoint": to_canonical(self)})
+        return f"pai-milckpt-{value[:32]}"
+
+    def require_accepts(self, compatibility_key: str, feature_dim: int, task: MILTask) -> None:
+        _require_accepts(self.experiment, compatibility_key, feature_dim, task)
+
+
+AnyCheckpointDescriptor = CheckpointDescriptor | CheckpointDescriptorV2
 
 
 # --------------------------------------------------------------------------- prediction

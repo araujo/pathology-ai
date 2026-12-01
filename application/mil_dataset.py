@@ -15,7 +15,6 @@ from domain.ids import DatasetId, Version
 from domain.mil import (
     CompatibilityPolicy,
     EmbeddingBagInfo,
-    EmbeddingCompatibility,
     MILDatasetManifest,
     MILTask,
     Partition,
@@ -23,6 +22,7 @@ from domain.mil import (
     SplitFractions,
     SplitManifest,
     build_dataset_manifest,
+    compatibility_of,
     compatibility_policy,
     generate_split,
     import_split,
@@ -75,7 +75,7 @@ class MILDatasetService:
         ):
             r = dataset.record(slide_id)
             info = self._bags.describe(r.store_id)
-            key = EmbeddingCompatibility.of(info.run, policy).key
+            key = compatibility_of(info.run, policy).key
             mismatches = [
                 what
                 for what, ok in (

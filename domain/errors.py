@@ -332,6 +332,24 @@ class StorageLockError(DomainError):
     code = "STORAGE_LOCK"
 
 
+class ExecutionProfileError(DomainError):
+    """An execution profile is malformed or inconsistent with its device kind (SPEC-009)."""
+
+    code = "EXECUTION_PROFILE_INVALID"
+
+
+class ExecutionProfileIncompleteError(ExecutionProfileError):
+    """An applicable profile field could not be observed; no v2 artifact is produced."""
+
+    code = "EXECUTION_PROFILE_INCOMPLETE"
+
+
+class ExecutionProfileUnqualifiedError(ExecutionProfileError):
+    """The profile cannot meet its numerical contract (e.g. CUDA before SPEC-009 Unit 003)."""
+
+    code = "EXECUTION_PROFILE_UNQUALIFIED"
+
+
 class StorageIOError(DomainError, OSError):
     """An operating-system I/O failure while writing a durable artifact (for example ENOSPC,
     EIO, EROFS or EACCES). It is also an `OSError` and keeps `errno`."""

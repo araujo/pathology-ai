@@ -62,14 +62,20 @@ from domain.errors import (
     ExperimentConflictError,
     MILDatasetError,
 )
+from domain.execution import ExecutionProvenance
 from domain.hashing import digest, to_canonical
 from domain.mil import MILDatasetManifest, SplitManifest
 from domain.mil_training import (
+    MIL_CHECKPOINT_SCHEMA,
+    MIL_CHECKPOINT_SCHEMA_V2,
+    AnyCheckpointDescriptor,
     CheckpointDescriptor,
+    CheckpointDescriptorV2,
     PredictionManifest,
     TensorEntry,
     index_tensors,
 )
+from infrastructure import provenance_log
 from infrastructure.canonical import DecodeError, decode
 from infrastructure.durable import (
     TEMPORARY,
@@ -188,6 +194,13 @@ class DirectoryCheckpointStore:
     def root(self) -> Path:
         return self._root
 
+    def record_provenance(self, record: ExecutionProvenance) -> str:
+        """Append one execution record under `<root>/.provenance/<experiment identity>/`."""
+        return str(provenance_log.record(self._root, record))
+
+    def provenance(self, artifact_identity: str) -> tuple[ExecutionProvenance, ...]:
+        return provenance_log.read_all(self._root, artifact_identity)
+
     @contextlib.contextmanager
     def claim(self, experiment_identity: str) -> Iterator[None]:
         """Exclusive claim on one experiment, held for the `with` block. Fail fast.
@@ -253,18 +266,30 @@ class DirectoryCheckpointStore:
             raise CheckpointMissingError(f"invalid experiment identity {experiment_identity!r}")
         return self._root / experiment_identity
 
-    def _descriptor(self, directory: Path) -> CheckpointDescriptor:
+    def _descriptor(self, directory: Path) -> AnyCheckpointDescriptor:
+        """Version dispatch (SPEC-009 Unit 002): `schema_version` selects the descriptor type.
+        `mil-checkpoint/1` and `/2` are read by their own types; anything else is refused."""
+        path = directory / DESCRIPTOR
         try:
-            return read_document(
-                CheckpointDescriptor, directory / DESCRIPTOR, CheckpointIntegrityError
-            )
+            schema = json.loads(path.read_text(encoding="utf-8"))["body"]["schema_version"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise CheckpointIntegrityError(f"{DESCRIPTOR} is unreadable: {exc}") from None
+        cls: type[CheckpointDescriptor] | type[CheckpointDescriptorV2]
+        if schema == MIL_CHECKPOINT_SCHEMA:
+            cls = CheckpointDescriptor
+        elif schema == MIL_CHECKPOINT_SCHEMA_V2:
+            cls = CheckpointDescriptorV2
+        else:
+            raise CheckpointIncompatibleError(f"unsupported checkpoint schema {schema!r}")
+        try:
+            return read_document(cls, path, CheckpointIntegrityError)
         except (CheckpointIncompatibleError, CheckpointIntegrityError):
             raise
         except DomainError as exc:  # a constructor rejected the content
             raise CheckpointIntegrityError(f"{DESCRIPTOR}: {exc}") from None
 
     def _verified(
-        self, directory: Path, descriptor: CheckpointDescriptor, name: str | None = None
+        self, directory: Path, descriptor: AnyCheckpointDescriptor, name: str | None = None
     ) -> tuple[ModelTensor, ...]:
         if descriptor.experiment_identity != (name or directory.name):
             raise CheckpointIntegrityError("the checkpoint belongs to another experiment directory")
@@ -287,7 +312,7 @@ class DirectoryCheckpointStore:
             out.append(ModelTensor(t.name, t.dtype, t.shape, chunk))
         return tuple(out)
 
-    def find(self, experiment_identity: str) -> CheckpointDescriptor | None:
+    def find(self, experiment_identity: str) -> AnyCheckpointDescriptor | None:
         directory = self._dir(experiment_identity)
         if not (directory / DESCRIPTOR).exists():
             return None
@@ -297,14 +322,14 @@ class DirectoryCheckpointStore:
 
     def load(
         self, experiment_identity: str
-    ) -> tuple[CheckpointDescriptor, tuple[ModelTensor, ...]]:
+    ) -> tuple[AnyCheckpointDescriptor, tuple[ModelTensor, ...]]:
         directory = self._dir(experiment_identity)
         if not (directory / DESCRIPTOR).exists():
             raise CheckpointMissingError(f"no complete checkpoint for {experiment_identity}")
         descriptor = self._descriptor(directory)
         return descriptor, self._verified(directory, descriptor)
 
-    def load_path(self, directory: Path) -> tuple[CheckpointDescriptor, tuple[ModelTensor, ...]]:
+    def load_path(self, directory: Path) -> tuple[AnyCheckpointDescriptor, tuple[ModelTensor, ...]]:
         """Load a checkpoint directory given explicitly (e.g. on the command line)."""
         directory = Path(directory)
         if not (directory / DESCRIPTOR).exists():
@@ -312,7 +337,7 @@ class DirectoryCheckpointStore:
         descriptor = self._descriptor(directory)
         return descriptor, self._verified(directory, descriptor)
 
-    def save(self, descriptor: CheckpointDescriptor, tensors: tuple[ModelTensor, ...]) -> None:
+    def save(self, descriptor: AnyCheckpointDescriptor, tensors: tuple[ModelTensor, ...]) -> None:
         entries, sha, size = tensor_index(tensors)
         if (entries, sha, size) != (
             descriptor.tensors,
@@ -329,7 +354,7 @@ class DirectoryCheckpointStore:
     def _save_claimed(
         self,
         directory: Path,
-        descriptor: CheckpointDescriptor,
+        descriptor: AnyCheckpointDescriptor,
         tensors: tuple[ModelTensor, ...],
     ) -> None:
         if (directory / DESCRIPTOR).exists():
@@ -347,7 +372,9 @@ class DirectoryCheckpointStore:
         with storage_io("publish checkpoint", directory):
             self._publish(directory, descriptor, payload)
 
-    def _publish(self, directory: Path, descriptor: CheckpointDescriptor, payload: bytes) -> None:
+    def _publish(
+        self, directory: Path, descriptor: AnyCheckpointDescriptor, payload: bytes
+    ) -> None:
         """Stage privately, sync, verify the staged copy, then rename into place."""
         staging_root = self._root / STAGING
         staging_root.mkdir(parents=True, exist_ok=True)

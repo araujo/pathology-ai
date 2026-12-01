@@ -73,13 +73,15 @@ import numpy as np
 import numpy.typing as npt
 
 from domain.embedding import (
-    EMBEDDING_STORE_SCHEMA,
+    EMBEDDING_STORE_SCHEMA_V2,
+    STORE_SCHEMAS,
+    AnyEmbeddingManifest,
     ChunkCommit,
     DeclaredTransform,
     DurableStoreReference,
-    EmbeddingManifest,
     EmbeddingRecord,
     EmbeddingRunIdentity,
+    EmbeddingRunIdentityV2,
     EmbeddingStoreHeader,
     EncoderIdentity,
     ModelInputSpec,
@@ -95,6 +97,7 @@ from domain.embedding import (
     patch_ids_digest,
 )
 from domain.errors import (
+    DomainError,
     EmbeddingOutputError,
     EmbeddingStoreBusyError,
     EmbeddingStoreConflictError,
@@ -103,6 +106,7 @@ from domain.errors import (
     EmbeddingStoreIncompatibleError,
     EmbeddingStoreIncompleteError,
 )
+from domain.execution import ExecutionProfile, ExecutionProvenance
 from domain.geometry import CoordinateFrame, Level0Rect, LevelRect
 from domain.hashing import digest, to_canonical
 from domain.ids import ImageId, ModelId, Version
@@ -110,6 +114,8 @@ from domain.image import ChannelOrder
 from domain.model import ModelRef
 from domain.preprocessing import TransformStep
 from domain.provenance import ComponentVersion
+from infrastructure import provenance_log
+from infrastructure.canonical import DecodeError, decode
 from infrastructure.durable import (
     TEMPORARY,
     fsync_path,
@@ -243,9 +249,64 @@ def _record(d: dict[str, Any]) -> EmbeddingRecord:
 
 
 def header_from_body(body: dict[str, Any]) -> EmbeddingStoreHeader:
-    """Rebuild a header from its canonical JSON body; the result must re-digest identically."""
+    """Rebuild a header from its canonical JSON body; the result must re-digest identically.
+
+    Version dispatch (SPEC-009 Unit 002): `schema_version` selects the parser. `/1` uses the v1
+    parser, which is unchanged; `/2` uses the v2 parser. Anything else is refused as
+    incompatible. A v2 body never parses as v1, nor the reverse: the fields differ, and the
+    header re-checks that the store and identity schemas agree.
+    """
+    schema = body.get("schema_version") if isinstance(body, dict) else None
+    if schema not in STORE_SCHEMAS:
+        raise EmbeddingStoreIncompatibleError(f"unsupported store schema {schema!r}")
     try:
         i = body["identity"]
+        identity: EmbeddingRunIdentity | EmbeddingRunIdentityV2
+        if schema == EMBEDDING_STORE_SCHEMA_V2:
+            identity = _identity_v2(i)
+        else:
+            identity = _identity_v1(i)
+        lay = body["layout"]
+        header = EmbeddingStoreHeader(
+            store_id=body["store_id"],
+            identity=identity,
+            layout=StoreLayout(lay["rows"], lay["dim"], lay["dtype"], lay["chunk_rows"]),
+            records=tuple(_record(r) for r in body["records"]),
+            schema_version=body["schema_version"],
+        )
+    except EmbeddingStoreError:
+        raise
+    except (KeyError, TypeError, ValueError, DomainError) as exc:
+        raise EmbeddingStoreCorruptError(f"store header cannot be parsed: {exc}") from None
+    if header.digest != digest(body):
+        raise EmbeddingStoreCorruptError("store header does not round-trip to its digest")
+    return header
+
+
+def _identity_v2(i: dict[str, Any]) -> EmbeddingRunIdentityV2:
+    try:
+        profile = decode(ExecutionProfile, i["execution_profile"])
+    except DecodeError as exc:
+        raise EmbeddingStoreCorruptError(f"execution profile cannot be parsed: {exc}") from None
+    return EmbeddingRunIdentityV2(
+        image_id=ImageId(i["image_id"]["value"]),
+        source_integrity=i["source_integrity"],
+        scene=i["scene"],
+        plan_digest=i["plan_digest"],
+        patch_manifest_digest=i["patch_manifest_digest"],
+        records_digest=i["records_digest"],
+        encoder=_encoder(i["encoder"]),
+        input_spec=_spec(i["input_spec"]),
+        transforms=_chain(i["transforms"]),
+        precision=Precision(i["precision"]),
+        device_kind=i["device_kind"],
+        execution_profile=profile,
+        schema_version=i["schema_version"],
+    )
+
+
+def _identity_v1(i: dict[str, Any]) -> EmbeddingRunIdentity:
+    try:
         identity = EmbeddingRunIdentity(
             image_id=ImageId(i["image_id"]["value"]),
             source_integrity=i["source_integrity"],
@@ -260,21 +321,9 @@ def header_from_body(body: dict[str, Any]) -> EmbeddingStoreHeader:
             device=i["device"],
             schema_version=i["schema_version"],
         )
-        lay = body["layout"]
-        header = EmbeddingStoreHeader(
-            store_id=body["store_id"],
-            identity=identity,
-            layout=StoreLayout(lay["rows"], lay["dim"], lay["dtype"], lay["chunk_rows"]),
-            records=tuple(_record(r) for r in body["records"]),
-            schema_version=body["schema_version"],
-        )
     except EmbeddingStoreError:
         raise
-    except (KeyError, TypeError, ValueError) as exc:
-        raise EmbeddingStoreCorruptError(f"store header cannot be parsed: {exc}") from None
-    if header.digest != digest(body):
-        raise EmbeddingStoreCorruptError("store header does not round-trip to its digest")
-    return header
+    return identity
 
 
 # --------------------------------------------------------------------------- store
@@ -318,7 +367,7 @@ class NumpyEmbeddingStore:
     @property
     def reference(self) -> DurableStoreReference:
         return DurableStoreReference(
-            FORMAT, EMBEDDING_STORE_SCHEMA, self._header.store_id, str(self._dir)
+            FORMAT, self._header.schema_version, self._header.store_id, str(self._dir)
         )
 
     @property
@@ -528,6 +577,12 @@ class NumpyEmbeddingStore:
 
     def _check_manifest_body(self, body: dict[str, Any], v: StoreVerification) -> None:
         store = body.get("store", {})
+        expected_schema = STORE_SCHEMAS[self._header.schema_version]
+        if body.get("schema_version") != expected_schema:
+            raise EmbeddingStoreCorruptError(
+                f"{MANIFEST}: schema {body.get('schema_version')!r} does not match the store "
+                f"schema {self._header.schema_version!r}"
+            )
         checks = (
             (store.get("store_id"), self._header.store_id, "store id"),
             (store.get("format"), FORMAT, "format"),
@@ -618,7 +673,7 @@ class NumpyEmbeddingStore:
         self._session_commits.add(index)
         return commit
 
-    def finalize(self, manifest: EmbeddingManifest) -> None:
+    def finalize(self, manifest: AnyEmbeddingManifest) -> None:
         self._require_writable()
         v = self.verify()
         h = self._header
@@ -823,9 +878,9 @@ class NumpyEmbeddingStoreProvider:
     ) -> NumpyEmbeddingStore:
         if (directory / HEADER).exists():
             body = _read_document(directory / HEADER)
-            if body.get("schema_version") != EMBEDDING_STORE_SCHEMA:
+            if body.get("schema_version") != header.schema_version:
                 raise EmbeddingStoreIncompatibleError(
-                    f"store schema {body.get('schema_version')!r} is not {EMBEDDING_STORE_SCHEMA}"
+                    f"store schema {body.get('schema_version')!r} is not {header.schema_version}"
                 )
             expected = to_canonical(header)
             for key, what in (("identity", "run identity"), ("layout", "layout")):
@@ -862,6 +917,13 @@ class NumpyEmbeddingStoreProvider:
         replace_atomically(directory / HEADER, _document(header))
         fsync_path(self._root)
         return NumpyEmbeddingStore(directory, header, writable=True, lock=lock)
+
+    def record_provenance(self, record: ExecutionProvenance) -> str:
+        """Append one execution record under `<root>/.provenance/<store id>/` (SPEC-009)."""
+        return str(provenance_log.record(self._root, record))
+
+    def provenance(self, artifact_identity: str) -> tuple[ExecutionProvenance, ...]:
+        return provenance_log.read_all(self._root, artifact_identity)
 
     def open_existing(self, store_id: str) -> NumpyEmbeddingStore:
         directory = self._directory(store_id)

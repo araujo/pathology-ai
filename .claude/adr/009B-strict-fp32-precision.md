@@ -99,6 +99,22 @@ The legacy `allow_tf32` setters are never used.
 - **Q12:** deterministic algorithms (D3 step 3) are **required** for the new CUDA UNI execution contract, not only for MIL. Unit 005 measures the performance impact. Any later relaxation needs its own decision.
 - **Q13:** if the effective numerical settings, as read back, violate the approved contract, the run fails closed with a typed error. Flags are never silently re-applied.
 
+### D8b — Boundary with SPEC-009 Unit 002 (2026-11-30)
+
+**What Unit 002 defines.** The numerics fields (`NumericsProfile`: policy, status, and per-runtime settings) are defined in Unit 002 and recorded with `status = observed` and `policy = unenforced`. Unit 002 changes no flag, RNG or determinism setting.
+
+**What only Unit 003 may produce.** `status = enforced` and `policy = strict-fp32@1`. A test checks that no other production code mentions them.
+
+**Until then:**
+- every CUDA v2 request is refused before any work;
+- CPU and MPS v2 artifacts carry the `numerics-unenforced` limitation (engineering validation only).
+
+### D8c — G9-IDENTITY conditions (2026-12-01)
+
+- Observed numerical profiles are never treated as enforced (I-7).
+- CUDA v2 execution stays prohibited until the enforcement contract is implemented and hardware validation is authorized (I-6).
+- Equivalent profiles do not establish bitwise numerical equivalence (I-8).
+
 ### D9 — CUDA remains unverified until it has been tested
 
 Until G9-GPU-VALIDATION is approved:

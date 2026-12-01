@@ -19,38 +19,57 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Literal, overload
 
 from application.mil_dataset import MILDatasetService
 from application.registries import MILArchitectureRegistry
 from domain.errors import (
     BagBudgetError,
+    DomainError,
     EmbeddingCompatibilityError,
+    ExecutionUnsupportedError,
     InvalidLabelError,
     MILDatasetError,
+    ModelInputContractError,
     ModelSelectionError,
     SplitError,
     TestIsolationError,
 )
+from domain.execution import (
+    ExecutionPlacement,
+    ExecutionProfile,
+    ExecutionProvenance,
+    ProvenanceOutcome,
+    describe_profile_difference,
+    refuse_unenforceable,
+    require_qualified,
+)
+from domain.foundation import parse_device
 from domain.hashing import digest
 from domain.metrics import DECISION_RULE, ClassificationReport, argmax, classification_report
 from domain.mil import (
+    EXACT_V2,
     BagPolicy,
     EmbeddingBagInfo,
-    EmbeddingCompatibility,
     MILDatasetManifest,
     Partition,
     SplitManifest,
     batch_order,
+    compatibility_of,
     compatibility_policy,
     validate_split,
 )
 from domain.mil_training import (
     VALIDATION_LOSS,
+    AnyCheckpointDescriptor,
+    AnyExperimentSpec,
     AttentionSummary,
     CheckpointDescriptor,
+    CheckpointDescriptorV2,
     EpochRecord,
     ExperimentSpec,
+    ExperimentSpecV2,
     PredictionManifest,
     PredictionPurpose,
     ScoreKind,
@@ -69,9 +88,20 @@ from ports import (
     MILModel,
     MILOutput,
     ModelTensor,
+    ProvenanceRecorder,
+    RuntimeObserver,
 )
 
 TOP_ATTENTION = 5
+# Packages executing MIL numerics (numpy is always part of a profile).
+MIL_FRAMEWORKS = ("torch",)
+
+
+def _utc() -> str:
+    t = time.time()
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + f".{int(t % 1 * 1e6):06d}Z"
+
+
 # Evaluation and inference run on CPU, where the reproducibility contract is exact.
 INFERENCE_DEVICE = "cpu"
 CHECKPOINT_LIMITATIONS = (
@@ -93,9 +123,11 @@ class RunMeasurements:
 
 @dataclass(frozen=True, slots=True)
 class TrainingOutcome:
-    checkpoint: CheckpointDescriptor
+    checkpoint: AnyCheckpointDescriptor
     reused: bool
     measurements: RunMeasurements | None
+    # v2 only: where this execution ran (operational; never part of an identity).
+    placement: ExecutionPlacement | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,17 +238,69 @@ class MILTrainingService:
         batches: MILBatchBuilder,
         architectures: MILArchitectureRegistry,
         checkpoints: MILCheckpointStore,
+        observer: RuntimeObserver | None = None,
     ) -> None:
         self._bags = bags
         self._batches = batches
         self._architectures = architectures
         self._checkpoints = checkpoints
+        # Identity version 2 takes execution profiles from this observer only (SPEC-009).
+        self._observer = observer
+
+    def _observe(self, device: str) -> tuple[ExecutionProfile, ExecutionPlacement]:
+        if self._observer is None:
+            raise ExecutionUnsupportedError(
+                "identity version 2 needs a runtime observer", ("runtime:observer",)
+            )
+        return self._observer.observe(device, MIL_FRAMEWORKS)
 
     @property
     def checkpoints(self) -> MILCheckpointStore:
         return self._checkpoints
 
     # ------------------------------------------------------------------ experiment
+
+    @overload
+    def experiment(
+        self,
+        *,
+        name: str,
+        dataset: MILDatasetManifest,
+        split: SplitManifest,
+        architecture: str,
+        hyperparameters: tuple[tuple[str, str | int | float | bool], ...],
+        training: TrainingConfig,
+        accepted_key: str | None = None,
+        identity_version: Literal[1] = 1,
+    ) -> ExperimentSpec: ...
+
+    @overload
+    def experiment(
+        self,
+        *,
+        name: str,
+        dataset: MILDatasetManifest,
+        split: SplitManifest,
+        architecture: str,
+        hyperparameters: tuple[tuple[str, str | int | float | bool], ...],
+        training: TrainingConfig,
+        accepted_key: str | None = None,
+        identity_version: Literal[2],
+    ) -> ExperimentSpecV2: ...
+
+    @overload
+    def experiment(
+        self,
+        *,
+        name: str,
+        dataset: MILDatasetManifest,
+        split: SplitManifest,
+        architecture: str,
+        hyperparameters: tuple[tuple[str, str | int | float | bool], ...],
+        training: TrainingConfig,
+        accepted_key: str | None = None,
+        identity_version: int,
+    ) -> AnyExperimentSpec: ...
 
     def experiment(
         self,
@@ -228,9 +312,24 @@ class MILTrainingService:
         hyperparameters: tuple[tuple[str, str | int | float | bool], ...],
         training: TrainingConfig,
         accepted_key: str | None = None,
-    ) -> ExperimentSpec:
-        """Bind an experiment to one dataset, one split and one embedding identity."""
+        identity_version: int = 1,
+    ) -> AnyExperimentSpec:
+        """Bind an experiment to one dataset, one split and one embedding identity.
+
+        `identity_version` 1 is the default and unchanged. Version 2 (SPEC-009 Unit 002) needs an
+        `exact@2` dataset, a bare device kind and an observed, qualified execution profile. v1
+        and v2 are never mixed.
+        """
         validate_split(split, dataset)
+        if identity_version not in (1, 2):
+            raise ModelInputContractError(
+                f"identity_version must be 1 or 2, got {identity_version}"
+            )
+        if (identity_version == 2) != (dataset.compatibility_policy == EXACT_V2.ref):
+            raise EmbeddingCompatibilityError(
+                f"identity version {identity_version} cannot train on a dataset under policy "
+                f"{dataset.compatibility_policy}; v1 and v2 artifacts are never mixed"
+            )
         if accepted_key is not None and accepted_key != dataset.compatibility_key:
             raise EmbeddingCompatibilityError(
                 f"the experiment accepts embeddings {accepted_key}; dataset {dataset.ref} holds "
@@ -238,6 +337,23 @@ class MILTrainingService:
             )
         factory = self._architectures.resolve(architecture)
         spec = factory.descriptor.spec(dataset.feature_dim, dataset.task, hyperparameters)
+        if identity_version == 2:
+            refuse_unenforceable(parse_device(training.device)[0].value)
+            profile, _ = self._observe(training.device)
+            require_qualified(profile)
+            return ExperimentSpecV2(
+                name=name,
+                task=dataset.task,
+                model=spec,
+                training=training,
+                dataset_ref=dataset.ref,
+                dataset_digest=dataset.digest,
+                split_digest=split.digest,
+                compatibility_policy=dataset.compatibility_policy,
+                compatibility_key=dataset.compatibility_key,
+                loss=loss_for(dataset.task),
+                execution_profile=profile,
+            )
         return ExperimentSpec(
             name=name,
             task=dataset.task,
@@ -253,7 +369,7 @@ class MILTrainingService:
         )
 
     def _bind(
-        self, experiment: ExperimentSpec, dataset: MILDatasetManifest, split: SplitManifest
+        self, experiment: AnyExperimentSpec, dataset: MILDatasetManifest, split: SplitManifest
     ) -> None:
         validate_split(split, dataset)
         if (experiment.dataset_digest, experiment.split_digest) != (dataset.digest, split.digest):
@@ -276,16 +392,92 @@ class MILTrainingService:
     # ------------------------------------------------------------------ training
 
     def train(
-        self, experiment: ExperimentSpec, dataset: MILDatasetManifest, split: SplitManifest
+        self,
+        experiment: AnyExperimentSpec,
+        dataset: MILDatasetManifest,
+        split: SplitManifest,
+        *,
+        placement: str | None = None,
     ) -> TrainingOutcome:
+        """Train, or reuse the verified checkpoint of the same experiment.
+
+        v2: `placement` is the concrete device (for example `cuda:1`). It defaults to the
+        declared kind and must have that kind. The profile observed on it must equal the declared
+        one, so an experiment is never silently trained on other hardware. The placement is
+        recorded as provenance only.
+        """
         self._bind(experiment, dataset, split)
-        # The claim is taken before the lookup and held through publication (SPEC-009): a
-        # concurrent duplicate fails fast with `ExperimentBusyError` instead of training too.
-        with self._checkpoints.claim(experiment.identity):
-            return self._train_claimed(experiment, dataset, split)
+        if not isinstance(experiment, ExperimentSpecV2):
+            if placement is not None:
+                raise ModelInputContractError("placement applies to identity version 2 only")
+            # The claim is taken before the lookup and held through publication (SPEC-009): a
+            # concurrent duplicate fails fast with `ExperimentBusyError` instead of training too.
+            with self._checkpoints.claim(experiment.identity):
+                return self._train_claimed(experiment, dataset, split, experiment.training.device)
+        device = placement or experiment.training.device
+        if parse_device(device)[0].value != experiment.training.device:
+            raise ModelInputContractError(
+                f"placement {device!r} is not a {experiment.training.device} device"
+            )
+        refuse_unenforceable(experiment.training.device)  # before the claim or any training
+        observed, where = self._observe(device)
+        if observed != experiment.execution_profile:
+            raise EmbeddingCompatibilityError(
+                f"experiment {experiment.identity} was declared for execution profile "
+                f"{experiment.execution_profile.ref}; {device} has {observed.ref} (differs in "
+                f"{describe_profile_difference(experiment.execution_profile, observed)})"
+            )
+        require_qualified(observed)
+        recorder = self._checkpoints
+        if not isinstance(recorder, ProvenanceRecorder):
+            raise ExecutionUnsupportedError(
+                "identity version 2 needs a checkpoint store that records provenance",
+                ("store:provenance",),
+            )
+        started = _utc()
+        try:
+            with self._checkpoints.claim(experiment.identity):
+                outcome = self._train_claimed(experiment, dataset, split, device)
+        except BaseException as exc:
+            code = exc.code if isinstance(exc, DomainError) else type(exc).__name__
+            try:
+                recorder.record_provenance(
+                    ExecutionProvenance(
+                        "mil-checkpoint",
+                        experiment.identity,
+                        None,
+                        observed.ref,
+                        where,
+                        ProvenanceOutcome.FAILED,
+                        code,
+                        started,
+                        _utc(),
+                    )
+                )
+            except Exception as secondary:  # never mask the original failure
+                exc.add_note(f"execution provenance could not be recorded: {secondary}")
+            raise
+        recorder.record_provenance(
+            ExecutionProvenance(
+                "mil-checkpoint",
+                experiment.identity,
+                outcome.checkpoint.checkpoint_id,
+                observed.ref,
+                where,
+                ProvenanceOutcome.REUSED if outcome.reused else ProvenanceOutcome.TRAINED,
+                None,
+                started,
+                _utc(),
+            )
+        )
+        return replace(outcome, placement=where)
 
     def _train_claimed(
-        self, experiment: ExperimentSpec, dataset: MILDatasetManifest, split: SplitManifest
+        self,
+        experiment: AnyExperimentSpec,
+        dataset: MILDatasetManifest,
+        split: SplitManifest,
+        device: str,
     ) -> TrainingOutcome:
         existing = self._checkpoints.find(experiment.identity)
         if existing is not None:
@@ -312,7 +504,7 @@ class MILTrainingService:
             seed=cfg.seed,
             training=cfg,
             class_weights=weights,
-            device=cfg.device,
+            device=device,
         )
         parameters = model.parameter_count
         loader = _Loader(guarded, self._batches, dataset.feature_dim)
@@ -358,16 +550,31 @@ class MILTrainingService:
             )
         epoch, value, state = best
         entries, sha, size = index_tensors([(t.name, t.dtype, t.shape, t.data) for t in state])
-        descriptor = CheckpointDescriptor(
-            experiment=experiment,
-            experiment_identity=experiment.identity,
-            tensors=entries,
-            weights_sha256=sha,
-            weights_bytes=size,
-            history=TrainingHistory(tuple(records), epoch, value, stopping.metric, stopped_early),
-            parameter_count=parameters,
-            limitations=CHECKPOINT_LIMITATIONS,
-        )
+        history = TrainingHistory(tuple(records), epoch, value, stopping.metric, stopped_early)
+        descriptor: AnyCheckpointDescriptor
+        if isinstance(experiment, ExperimentSpecV2):
+            descriptor = CheckpointDescriptorV2(
+                experiment=experiment,
+                experiment_identity=experiment.identity,
+                tensors=entries,
+                weights_sha256=sha,
+                weights_bytes=size,
+                history=history,
+                parameter_count=parameters,
+                limitations=CHECKPOINT_LIMITATIONS
+                + require_qualified(experiment.execution_profile),
+            )
+        else:
+            descriptor = CheckpointDescriptor(
+                experiment=experiment,
+                experiment_identity=experiment.identity,
+                tensors=entries,
+                weights_sha256=sha,
+                weights_bytes=size,
+                history=history,
+                parameter_count=parameters,
+                limitations=CHECKPOINT_LIMITATIONS,
+            )
         self._checkpoints.save(descriptor, state)
         return TrainingOutcome(descriptor, reused=False, measurements=loader.measurements(started))
 
@@ -410,7 +617,7 @@ class MILTrainingService:
 
     def _load(
         self, experiment_identity: str
-    ) -> tuple[CheckpointDescriptor, MILModel, tuple[str, ...]]:
+    ) -> tuple[AnyCheckpointDescriptor, MILModel, tuple[str, ...]]:
         """The verified checkpoint, its model on CPU, and runtime limitations of this use."""
         descriptor, tensors = self._checkpoints.load(experiment_identity)
         exp = descriptor.experiment
@@ -418,13 +625,27 @@ class MILTrainingService:
         exp.model.require_compatible(
             factory.descriptor.spec(exp.model.feature_dim, exp.task, exp.model.hyperparameters)
         )
-        runtime = factory.runtime(INFERENCE_DEVICE)
         notes = descriptor.limitations
-        if runtime != exp.runtime:
-            notes += (
-                f"inference runtime {dict(runtime)} differs from the training runtime "
-                f"{dict(exp.runtime)}; outputs are reproducible only within numerical tolerance",
-            )
+        if isinstance(exp, ExperimentSpecV2):
+            if self._observer is None:
+                notes += ("the inference execution profile was not observed",)
+            else:
+                inference, _ = self._observe(INFERENCE_DEVICE)
+                if inference != exp.execution_profile:
+                    notes += (
+                        f"inference execution profile {inference.ref} differs from the training "
+                        f"profile {exp.execution_profile.ref} "
+                        f"({describe_profile_difference(exp.execution_profile, inference)}); "
+                        "outputs are reproducible only within numerical tolerance",
+                    )
+        else:
+            runtime = factory.runtime(INFERENCE_DEVICE)
+            if runtime != exp.runtime:
+                notes += (
+                    f"inference runtime {dict(runtime)} differs from the training runtime "
+                    f"{dict(exp.runtime)}; outputs are reproducible only within numerical "
+                    "tolerance",
+                )
         model = factory.create(
             exp.model, loss=exp.loss, seed=exp.training.seed, training=None, device=INFERENCE_DEVICE
         )
@@ -523,7 +744,7 @@ class MILTrainingService:
             infos = {}
             for slide_id, store_id in slides:
                 info = self._bags.describe(store_id)
-                key = EmbeddingCompatibility.of(info.run, compat).key
+                key = compatibility_of(info.run, compat).key
                 descriptor.require_accepts(key, info.dim, exp.task)
                 infos[slide_id] = info
             largest = max(i.rows for i in infos.values())
@@ -564,7 +785,7 @@ class MILTrainingService:
 
     def _prediction(
         self,
-        exp: ExperimentSpec,
+        exp: AnyExperimentSpec,
         info: EmbeddingBagInfo,
         slide_id: str,
         batch: MILBatch,

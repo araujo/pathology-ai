@@ -510,7 +510,9 @@ def _training_summary(outcome: TrainingOutcome) -> dict[str, object]:
         "reused": outcome.reused,
         "model": c.experiment.model.ref,
         "parameters": c.parameter_count,
-        "runtime": dict(c.experiment.runtime),
+        "runtime": dict(c.experiment.runtime)
+        if isinstance(c.experiment, ExperimentSpec)
+        else {"execution_profile": c.experiment.execution_profile.ref},
         "epochs_run": len(h.epochs),
         "best_epoch": h.best_epoch,
         "selection_metric": h.selection_metric,

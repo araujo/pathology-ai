@@ -86,6 +86,19 @@ There is no tool, code path or default that converts, rewrites, re-hashes, renam
 
 **After the unit,** every v1 path must still reproduce them exactly, and only declared v2 paths may differ.
 
+### D7 — Unit 002 review decisions (2026-11-30)
+
+- **Q-A2:** `mil-dataset/1` and `mil-split/1` stay at version 1, because their structure and semantics are unchanged. `exact@2` is a new value of the existing, digested `compatibility_policy` field. If either contract changes, it gets an explicit new schema version.
+- **Q-A3:** the default identity version stays 1 until G9-NUMERICS is approved. No shipped pipeline declares `identity_version`, so v2 is reachable only explicitly (an in-memory pipeline definition or the service API).
+- **Version dispatch:** stores, manifests and checkpoints are read by the parser that their `schema_version` selects. Unknown versions, v1/v2 cross-presentation, and header/manifest version disagreement are typed errors. No artifact is migrated or rewritten.
+
+### D8 — G9-IDENTITY conditions (2026-12-01)
+
+- `identity_version = 1` stays the default until explicitly authorized (I-4).
+- Every v1 artifact, identity and compatibility policy is preserved (I-10).
+- Declarative v2 configuration must be supported and validated before Unit 004 (I-9), without editing C2-bound pipeline files.
+- Version-domain separation means a v1/v2 match would need a SHA-256 collision. It is not mathematical impossibility (I-11).
+
 ## Consequences
 
 ### Benefits

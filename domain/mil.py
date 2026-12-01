@@ -31,9 +31,12 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from domain.embedding import (
+    EMBEDDING_STORE_SCHEMA,
+    EMBEDDING_STORE_SCHEMA_V2,
     DeclaredTransform,
     EmbeddingRecord,
     EmbeddingRunIdentity,
+    EmbeddingRunIdentityV2,
     EncoderIdentity,
     Precision,
 )
@@ -48,7 +51,8 @@ from domain.errors import (
     MissingGroupError,
     SplitError,
 )
-from domain.hashing import digest, short_digest
+from domain.execution import ExecutionProfile, describe_profile_difference
+from domain.hashing import digest, short_digest, to_canonical
 from domain.ids import DatasetId, ImageId, TaskId, Version
 from domain.provenance import ComponentVersion
 from domain.task import TaskRef, TaskType
@@ -224,7 +228,17 @@ EXACT = CompatibilityPolicy("exact", "1", binds_device=True)
 # Report 006 measured CPU vs MPS agreement within a tolerance only; choosing this policy is a
 # recorded experiment decision, never a default.
 EXACT_ANY_DEVICE = CompatibilityPolicy("exact-any-device", "1", binds_device=False)
-COMPATIBILITY_POLICIES = {p.ref: p for p in (EXACT, EXACT_ANY_DEVICE)}
+# SPEC-009 Unit 002: v2 bags only. Binds the device kind and the observed execution profile;
+# the GPU ordinal and every other placement detail are not bound.
+EXACT_V2 = CompatibilityPolicy("exact", "2", binds_device=True)
+COMPATIBILITY_POLICIES = {p.ref: p for p in (EXACT, EXACT_ANY_DEVICE, EXACT_V2)}
+# The store schema each policy accepts. A policy never accepts bags of another version.
+POLICY_STORE_SCHEMA = {
+    EXACT.ref: EMBEDDING_STORE_SCHEMA,
+    EXACT_ANY_DEVICE.ref: EMBEDDING_STORE_SCHEMA,
+    EXACT_V2.ref: EMBEDDING_STORE_SCHEMA_V2,
+}
+COMPATIBILITY_KEY_DOMAIN_V2 = "pathology-ai.embedding-compatibility/2"
 # Declared source adaptations produce the same declared model input from different native channel
 # orders (e.g. BGR or RGBA sources). They are not part of the compatibility key; every other
 # transform is.
@@ -253,7 +267,14 @@ class EmbeddingCompatibility:
     device: str | None
 
     @staticmethod
-    def of(identity: EmbeddingRunIdentity, policy: CompatibilityPolicy) -> EmbeddingCompatibility:
+    def of(
+        identity: EmbeddingRunIdentity | EmbeddingRunIdentityV2, policy: CompatibilityPolicy
+    ) -> EmbeddingCompatibility:
+        if not isinstance(identity, EmbeddingRunIdentity):  # v1 policies never accept v2 bags
+            raise EmbeddingCompatibilityError(
+                f"policy {policy.ref} accepts {EMBEDDING_STORE_SCHEMA} bags only; this bag is "
+                f"{identity.schema_version}"
+            )
         return EmbeddingCompatibility(
             policy=policy.ref,
             encoder=identity.encoder,
@@ -272,6 +293,87 @@ class EmbeddingCompatibility:
     @property
     def feature_dim(self) -> int:
         return self.encoder.output_dim
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingCompatibilityV2:
+    """`exact@2`: the v1 `exact` fields with the device kind and the execution profile in place
+    of the raw device string. The key is domain-separated from every v1 key."""
+
+    policy: str
+    encoder: EncoderIdentity
+    input_spec_fingerprint: str
+    model_transforms: tuple[DeclaredTransform, ...]
+    precision: Precision
+    device_kind: str
+    execution_profile: ExecutionProfile
+
+    @staticmethod
+    def of(identity: EmbeddingRunIdentityV2) -> EmbeddingCompatibilityV2:
+        return EmbeddingCompatibilityV2(
+            policy=EXACT_V2.ref,
+            encoder=identity.encoder,
+            input_spec_fingerprint=identity.input_spec.fingerprint,
+            model_transforms=tuple(
+                t for t in identity.transforms.steps if t.step.name not in SOURCE_ADAPTATIONS
+            ),
+            precision=identity.precision,
+            device_kind=identity.device_kind,
+            execution_profile=identity.execution_profile,
+        )
+
+    @property
+    def key(self) -> str:
+        value = digest({"domain": COMPATIBILITY_KEY_DOMAIN_V2, "key": to_canonical(self)})
+        return f"pai-embkey-{value[:32]}"
+
+    @property
+    def feature_dim(self) -> int:
+        return self.encoder.output_dim
+
+
+AnyCompatibility = EmbeddingCompatibility | EmbeddingCompatibilityV2
+
+
+def compatibility_of(
+    run: EmbeddingRunIdentity | EmbeddingRunIdentityV2, policy: CompatibilityPolicy
+) -> AnyCompatibility:
+    """The compatibility of one bag under `policy`. A v1 bag under a v2 policy, or the
+    reverse, fails closed: datasets never mix v1 and v2 (ADR-009C D4)."""
+    expected = POLICY_STORE_SCHEMA[policy.ref]
+    if run.schema_version != expected:
+        raise EmbeddingCompatibilityError(
+            f"policy {policy.ref} accepts {expected} bags only; this bag is {run.schema_version}"
+        )
+    if isinstance(run, EmbeddingRunIdentityV2):
+        return EmbeddingCompatibilityV2.of(run)
+    return EmbeddingCompatibility.of(run, policy)
+
+
+def describe_any_difference(a: AnyCompatibility, b: AnyCompatibility) -> str:
+    if isinstance(a, EmbeddingCompatibilityV2) and isinstance(b, EmbeddingCompatibilityV2):
+        fields = (
+            ("encoder component", a.encoder.component, b.encoder.component),
+            ("encoder model", a.encoder.model, b.encoder.model),
+            ("weights", a.encoder.weights_checksum, b.encoder.weights_checksum),
+            ("encoder parameters", a.encoder.parameters, b.encoder.parameters),
+            ("feature dimension", a.encoder.output_dim, b.encoder.output_dim),
+            ("input contract", a.input_spec_fingerprint, b.input_spec_fingerprint),
+            ("model transforms", a.model_transforms, b.model_transforms),
+            ("precision", a.precision, b.precision),
+            ("device kind", a.device_kind, b.device_kind),
+        )
+        differing = [name for name, x, y in fields if x != y]
+        if a.execution_profile != b.execution_profile:
+            differing.append(
+                "execution profile ("
+                + describe_profile_difference(a.execution_profile, b.execution_profile)
+                + ")"
+            )
+        return ", ".join(differing) or "none"
+    if isinstance(a, EmbeddingCompatibility) and isinstance(b, EmbeddingCompatibility):
+        return describe_difference(a, b)
+    return "identity version"
 
 
 def describe_difference(a: EmbeddingCompatibility, b: EmbeddingCompatibility) -> str:
@@ -299,7 +401,7 @@ class EmbeddingBagInfo:
 
     store_id: str
     image_id: ImageId
-    run: EmbeddingRunIdentity
+    run: EmbeddingRunIdentity | EmbeddingRunIdentityV2
     manifest_digest: str
     embedding_identity: str
     content_digest: str
@@ -466,11 +568,11 @@ def build_dataset_manifest(
         raise MILDatasetError(f"embedding bags without a label record: {', '.join(extra)}")
     if not labels:
         raise MILDatasetError("a dataset needs at least one slide")
-    by_key: dict[str, EmbeddingCompatibility] = {}
+    by_key: dict[str, AnyCompatibility] = {}
     records = []
     for lbl in sorted(labels, key=lambda x: x.slide_id):
         info = bags[lbl.slide_id]
-        compat = EmbeddingCompatibility.of(info.run, policy)
+        compat = compatibility_of(info.run, policy)
         by_key.setdefault(compat.key, compat)
         records.append(
             MILDatasetRecord(
@@ -499,7 +601,8 @@ def build_dataset_manifest(
     if len(by_key) > 1:
         first, *others = sorted(by_key)
         detail = "; ".join(
-            f"{other} differs from {first} in {describe_difference(by_key[first], by_key[other])}"
+            f"{other} differs from {first} in "
+            f"{describe_any_difference(by_key[first], by_key[other])}"
             for other in others
         )
         raise EmbeddingCompatibilityError(

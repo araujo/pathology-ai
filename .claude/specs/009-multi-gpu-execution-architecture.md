@@ -3,7 +3,8 @@
 **Status:** Proposed.
 - G9-ARCHITECTURE: **APPROVED WITH CONDITIONS** (2026-11-29). The conditions are incorporated in §7, §12, §14 and §17.
 - G9-STORAGE: **APPROVED WITH CONDITIONS** (2026-11-29; conditions S-1 … S-9 in §12).
-- Authorized: Unit 001 (accepted). Unit 002 is in planning only.
+- G9-IDENTITY: **APPROVED WITH CONDITIONS** (2026-12-01; conditions I-1 … I-11 in §12).
+- Accepted: Units 001 and 002. Unit 003 is in planning only. Units 004–005 are not authorized.
 - **Multi-GPU execution: NO-GO.**
 **Priority:** P1
 **Dependencies:** SPEC-005 (embedding store), SPEC-006 (foundation-model runtime), SPEC-007 (MIL training and checkpoints), SPEC-008 (protocol values unchanged)
@@ -214,6 +215,8 @@ Full task: `.claude/prompts/009-001-storage-and-concurrency-safety.md`.
 
 ### Unit 002 — Identity and Compatibility
 
+**Detailed design:** `.claude/specs/009-002-identity-and-compatibility.md` (review decisions Q-A1 … Q-A10 in §11; Q11 resolved there). **Task:** `.claude/prompts/009-002-identity-and-compatibility.md`. Accepted at G9-IDENTITY with conditions I-1 … I-11.
+
 **Scope**
 - The `ExecutionProfile` (`pai-exec-profile/1`).
 - v2 embedding run identity and store schema (`pathology-ai.embedding-store/2`, `embedding-manifest/2`), with the ordinal removed and the profile compatibility digest added.
@@ -318,7 +321,7 @@ Units 002 and 003 are ordered because the execution profile (Unit 002) defines t
 |---|---|---|---|
 | G9-ARCHITECTURE | SPEC-009, ADR-009A/B/C, the unit plan, TASK-009-001 | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-11-29); Unit 001 authorized |
 | G9-STORAGE | Unit 001 report and tests | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-11-29); macOS / local POSIX only |
-| G9-IDENTITY | Unit 002 | Architecture reviewer | **PENDING** |
+| G9-IDENTITY | Unit 002 (report 009-002) | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-12-01); CPU/MPS engineering and synthetic tests only |
 | G9-NUMERICS | Unit 003 (CPU/MPS verified; CUDA items blocked) | Architecture reviewer | **PENDING** |
 | G9-ORCHESTRATION | Unit 004 | Architecture reviewer | **PENDING** |
 | G9-GPU-VALIDATION | Unit 005 on NVIDIA hardware | Architecture reviewer | **PENDING** |
@@ -336,6 +339,22 @@ Units 002 and 003 are ordered because the execution profile (Unit 002) defines t
 | S-7 | Permanent lock files are accepted; no automatic lock-file deletion |
 | S-8 | SIGKILL recovery evidence is not proof of power-loss durability |
 | S-9 | The changed Q3 checkpoint assertion is accepted |
+
+**G9-IDENTITY conditions (2026-12-01)**
+
+| # | Condition |
+|---|---|
+| I-1 | Validate the CUDA runtime observer on real NVIDIA hardware in Unit 005 |
+| I-2 | Linux-only cuBLAS observation is accepted for the initial target environment |
+| I-3 | The CPU thread configuration must not be presented as measured BLAS parallelism |
+| I-4 | `identity_version = 1` stays the default until explicitly authorized otherwise |
+| I-5 | CPU and MPS v2 artifacts stay engineering-only until G9-NUMERICS is approved |
+| I-6 | CUDA v2 execution stays prohibited until the numerical enforcement contract is implemented and the relevant hardware validation is authorized |
+| I-7 | Observed numerical profiles must never be treated as enforced profiles |
+| I-8 | Equivalent execution profiles do not establish bitwise numerical equivalence |
+| I-9 | Declarative v2 configuration must be supported and validated before Unit 004 orchestration |
+| I-10 | All v1 artifacts, identities and compatibility policies are preserved |
+| I-11 | Version-domain separation is described accurately: separate hash domains make an accidental v1/v2 match require a SHA-256 collision. It is not claimed to be mathematically impossible |
 
 **Rules**
 - No unit starts before its predecessor's gate is approved, and no gate is self-approved.
@@ -411,3 +430,10 @@ Each unit's TASK is written only after the previous gate is approved: `.claude/p
 | R-1 | Operational risk | Disk exhaustion while writing rows into a sparse, memory-mapped `embeddings.npy` can raise `SIGBUS` (a process crash, recoverable by resume) instead of a typed error | Mitigated by the Unit 004 disk preflight and monitoring (S-6) |
 | R-2 | Operational risk | Disk exhaustion in other write paths raises `StorageIOError` (`ENOSPC`) and stops the worker. Repeated exhaustion stalls a multi-worker run | Unit 004 preflight and monitoring; operator runbook |
 | R-3 | Operational risk | Power-loss durability is a design property (sync order), not a tested one (S-8) | Optional power-loss testing on Linux in Unit 005; otherwise stays a stated limitation |
+
+## 19. Roadmap after SPEC-009
+
+See `.claude/architecture/project-roadmap.md`:
+- SurGen stays the historical baseline, and full SurGen retraining is not planned.
+- The next proposed milestone is multi-tissue dataset onboarding (lung, kidney, breast and prostate) for disease-specific models trained with AGDX. It needs its own future specification.
+- Nothing in SPEC-009 implements it.

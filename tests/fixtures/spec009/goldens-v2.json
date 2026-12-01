@@ -1,0 +1,75 @@
+{
+ "bag_v2": {
+  "content_digest": "addc8c78aa7b0a3eeac79e8452202223a0c2364287290ad223bdff4f100477fe",
+  "exact2_key": "pai-embkey-3eb7396c8312d04a92b8cd51e36bf97f",
+  "files": {
+   "chunks/00000000.json": "d141edb8ed458e88fa2b8dd35c39a6ccf2d458d4a2e6a0429bdc2fbcea636131",
+   "embeddings.npy": "6301c224c1efb76dbe9c8674a76c723c5e9ffc3a5c319f7b86a2756277769601",
+   "header.json": "0ad5c9d335a28591a785b296609eabe3fb4e72b72bc2bbf43a5b43fc865e7f83",
+   "level0.npy": "92dfb3e9919feca704094f5359448b147e2f3f2c4db6faff36805a5fe61e38c2",
+   "manifest.json": "9adbc6e0587b976161d888f99d1366986c9adf5caa854a665dbced5e7ef46ca6"
+  },
+  "manifest_digest": "94d40c302300e7443b529f5f52420afa21046b0ee7bf57447ebfdee5f3a8351f",
+  "run_identity": "f857fdad3823afa25c5e6b6421c09d9f123aa0166d27cae5b29b49e068bf34f2",
+  "store_id": "pai-emb-f857fdad3823afa25c5e6b6421c09d9f"
+ },
+ "checkpoint_v2": {
+  "checkpoint_id": "pai-milckpt-28a12629333914b60cc028b23fa124dd",
+  "digest": "c60f89dccb8050325e489473836941a17a177b51317d8b98687650cc76e1a0e8"
+ },
+ "experiment_v2": {
+  "canonical": "{\"compatibility_key\":\"pai-embkey-cccccccccccccccccccccccccccccccc\",\"compatibility_policy\":\"exact@2\",\"dataset_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"dataset_ref\":\"d@1\",\"execution_profile\":{\"accelerator_model\":\"Synthetic CPU 9000\",\"blas\":[[\"numpy\",\"openblas\"],[\"torch\",\"mkl\"]],\"compute_capability\":null,\"cublas\":null,\"cuda_runtime\":null,\"cudnn\":null,\"device_kind\":\"cpu\",\"frameworks\":[[\"numpy\",\"2.5.4\"],[\"torch\",\"2.14.1\"]],\"isa\":\"x86_64\",\"isa_features\":[[\"numpy.simd_baseline\",\"SSE,SSE2\"],[\"numpy.simd_dispatch\",\"AVX2,AVX512F\"],[\"torch.cpu_capability\",\"AVX2\"]],\"numerics\":{\"policy\":\"unenforced\",\"settings\":[[\"deterministic_algorithms\",\"false\"],[\"float32_matmul_precision\",\"x\"],[\"fp32_precision_global\",\"x\"]],\"status\":\"observed\"},\"nvidia_driver\":null,\"os_family\":\"linux\",\"os_version\":null,\"schema_version\":\"pathology-ai.execution-profile/1\",\"source\":\"synthetic-test\",\"thread_config\":[[\"env.OMP_NUM_THREADS\",\"unset\"],[\"torch.num_interop_threads\",\"8\"],[\"torch.num_threads\",\"8\"]]},\"loss\":\"bce-with-logits\",\"model\":{\"architecture\":\"mean-pooling\",\"architecture_version\":\"1\",\"feature_dim\":2,\"hyperparameters\":[[\"dropout\",0.0]],\"num_outputs\":1},\"name\":\"contract\",\"schema_version\":\"pathology-ai.mil-experiment/2\",\"split_digest\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"task\":{\"classes\":[\"class-a\",\"class-b\"],\"positive_class\":\"class-b\",\"task_id\":{\"value\":\"synthetic-target\"},\"task_type\":\"binary_classification\",\"version\":{\"value\":\"1\"}},\"training\":{\"batch_slides\":4,\"class_weighting\":false,\"device\":\"cpu\",\"early_stopping\":{\"metric\":\"validation_loss\",\"min_delta\":0.0,\"mode\":\"min\",\"patience\":8},\"epochs\":30,\"eval_bags\":{\"algorithm\":\"sha256-rank@1\",\"max_batch_bytes\":67108864,\"max_instances\":null,\"seed\":0},\"gradient_clip_norm\":5.0,\"optimizer\":{\"learning_rate\":0.005,\"momentum\":0.0,\"name\":\"adam\",\"weight_decay\":0.0001},\"seed\":13,\"train_bags\":{\"algorithm\":\"sha256-rank@1\",\"max_batch_bytes\":67108864,\"max_instances\":48,\"seed\":13}}}",
+  "identity": "pai-milexp-498d9a2f423158a6b1f37d39771872ce"
+ },
+ "pipeline_v2": {
+  "content_digest": "214965a9e5d8e0af050a8f400398172a3fa2cec472a945a78ad235d6e89c568a",
+  "files": {
+   "chunks/00000000.json": "8a1128eed93175fe54e790013c6edd27bfd13c7d0cc7773e072aa6ed253b8a72",
+   "chunks/00000001.json": "b13a0cd35086f9af3dce7c5259d5f2daff08628757ff9321c12602303b93932f",
+   "chunks/00000002.json": "c9ec51e846839244679f83f113d41e660ae59f561c25ce7335c23b1f4c6f4122",
+   "chunks/00000003.json": "7fe50b4f67f7c879ec8264f9fc8b6565f317c1315a8e5d0b6e58ca5d6e14ab2e",
+   "chunks/00000004.json": "78fbb50cc50336eca8a22a9487bc06c2b4bf93f0adea72cc6158ae47e2e39408",
+   "chunks/00000005.json": "ea85b601c24166dfb6e002503253593ea2ad89a580dfc355b8d0867cd9f7493b",
+   "chunks/00000006.json": "81e6c215169e59f25dbf67cde96d5c36e8d76ee6cd4cf1af011078b7363f4cfc",
+   "chunks/00000007.json": "329b7ae9bfb697f75a7fdc3d49657699e24cc8e42ce65d62900b75c7ea55ae98",
+   "chunks/00000008.json": "79614550ad3b69be28871ae744de3fb00b3376f525c78ba89306eebd5f060998",
+   "chunks/00000009.json": "f613bd5a7f54a5c7c84a3b440396c69cbcdbfe91561d6d357b902c8fbf44df96",
+   "chunks/00000010.json": "5680445af4c851cf75bef49f88e572132dbf64e0c0c238f83e15823a0374f9ea",
+   "chunks/00000011.json": "b75b0868310230431c6ca75dfd816329421ab6c59adad78809be8df4c95876da",
+   "chunks/00000012.json": "05f67ea85da17a86fce7173b15322b00b18c865ab56ca30766b9d214a336715a",
+   "chunks/00000013.json": "fb1c314dff5a222de172b1dcdbf01d73487f14cba0bb45aa63ae85fdd4bb9cfc",
+   "chunks/00000014.json": "1054c68fcf8abe6c4715110190d40fa811b9a665787a684999e4d69b2a3292ca",
+   "chunks/00000015.json": "db645fad0e7552143813cc61ddfe85ea3b9c14332b63c021ad6ccb12068c8b15",
+   "chunks/00000016.json": "19190cd9f1f75a16d50a1ca0d73e11beea2cd775fd24dc585ef581da7f8265a9",
+   "chunks/00000017.json": "8a3136dbe95f7399421840d738d699d6ce7791b49261015dd437f67bc49a2856",
+   "chunks/00000018.json": "482d43df12cdbbebd5d73fe2a98e6a457d40c00c0ccfc89385cac74fe9481f72",
+   "chunks/00000019.json": "6c2f378ef81a17465b2e143ae90d311ddd866839c30e8dffe2d8ffdbcf6c4101",
+   "chunks/00000020.json": "a543f05f9f605499d3de8b8633f227db0fced1af618c9f1203bb229ace006c8e",
+   "chunks/00000021.json": "6610c3a8604581be299db4f2811d6a360397e4366db99560897da5177128fe1d",
+   "embeddings.npy": "dc8cb6fa0759c540885483daf0aac644b87068cd14a3bebad371b7ceac6ba93e",
+   "header.json": "a99a3f5989b33086cb727fe960b6d307ed3708363787c24b396839b4553defc1",
+   "level0.npy": "0e1f8db24a0f0b7a5c9dc13839ad62f02a46d1231482692055781a080048f545",
+   "manifest.json": "f2e4a99060a0e6f1f6f4892e6d8d5103872f2d4d493b224aec2ea0f9b7d6d644"
+  },
+  "manifest_digest": "7353e58e0b3c0963e47e3b7dfd9344e20a41a095a9bd917a424ed4073de5caab",
+  "run_identity": "299b5b5f0d6aa1f1e6b64a06ab10c1394e7c4cf0f28d1531647073e5accb999d",
+  "store_id": "pai-emb-299b5b5f0d6aa1f1e6b64a06ab10c139"
+ },
+ "profiles": {
+  "cpu": {
+   "canonical": "{\"accelerator_model\":\"Synthetic CPU 9000\",\"blas\":[[\"numpy\",\"openblas\"],[\"torch\",\"mkl\"]],\"compute_capability\":null,\"cublas\":null,\"cuda_runtime\":null,\"cudnn\":null,\"device_kind\":\"cpu\",\"frameworks\":[[\"numpy\",\"2.5.4\"],[\"torch\",\"2.14.1\"]],\"isa\":\"x86_64\",\"isa_features\":[[\"numpy.simd_baseline\",\"SSE,SSE2\"],[\"numpy.simd_dispatch\",\"AVX2,AVX512F\"],[\"torch.cpu_capability\",\"AVX2\"]],\"numerics\":{\"policy\":\"unenforced\",\"settings\":[[\"deterministic_algorithms\",\"false\"],[\"float32_matmul_precision\",\"x\"],[\"fp32_precision_global\",\"x\"]],\"status\":\"observed\"},\"nvidia_driver\":null,\"os_family\":\"linux\",\"os_version\":null,\"schema_version\":\"pathology-ai.execution-profile/1\",\"source\":\"synthetic-test\",\"thread_config\":[[\"env.OMP_NUM_THREADS\",\"unset\"],[\"torch.num_interop_threads\",\"8\"],[\"torch.num_threads\",\"8\"]]}",
+   "digest": "6e670b47d47cf5b143e8a5a17763ed4132bb602d83c5c01775ceba924b2802ea",
+   "ref": "pai-execprof-6e670b47d47cf5b143e8a5a17763ed41"
+  },
+  "cuda": {
+   "canonical": "{\"accelerator_model\":\"NVIDIA A100-SXM4-80GB\",\"blas\":[],\"compute_capability\":\"8.0\",\"cublas\":\"12.4.5\",\"cuda_runtime\":\"12.4\",\"cudnn\":\"90100\",\"device_kind\":\"cuda\",\"frameworks\":[[\"numpy\",\"2.5.4\"],[\"torch\",\"2.14.1\"]],\"isa\":\"x86_64\",\"isa_features\":[[\"numpy.simd_baseline\",\"SSE,SSE2\"],[\"numpy.simd_dispatch\",\"AVX2,AVX512F\"],[\"torch.cpu_capability\",\"AVX2\"]],\"numerics\":{\"policy\":\"unenforced\",\"settings\":[[\"cublas_workspace_config\",\"x\"],[\"cudnn_benchmark\",\"x\"],[\"cudnn_conv_fp32_precision\",\"x\"],[\"cudnn_deterministic\",\"false\"],[\"cudnn_rnn_fp32_precision\",\"x\"],[\"deterministic_algorithms\",\"false\"],[\"float32_matmul_precision\",\"x\"],[\"fp32_precision_global\",\"x\"],[\"matmul_fp32_precision\",\"x\"]],\"status\":\"observed\"},\"nvidia_driver\":\"550.54.15\",\"os_family\":\"linux\",\"os_version\":null,\"schema_version\":\"pathology-ai.execution-profile/1\",\"source\":\"synthetic-test\",\"thread_config\":[]}",
+   "digest": "c61fbf849e7d92def61766091ef95d2ffc68d922b3ce96ae348c2aaab2d78084",
+   "ref": "pai-execprof-c61fbf849e7d92def61766091ef95d2f"
+  },
+  "mps": {
+   "canonical": "{\"accelerator_model\":\"Apple M4 Pro\",\"blas\":[],\"compute_capability\":null,\"cublas\":null,\"cuda_runtime\":null,\"cudnn\":null,\"device_kind\":\"mps\",\"frameworks\":[[\"numpy\",\"2.5.4\"],[\"torch\",\"2.14.1\"]],\"isa\":\"arm64\",\"isa_features\":[[\"numpy.simd_baseline\",\"SSE,SSE2\"],[\"numpy.simd_dispatch\",\"AVX2,AVX512F\"],[\"torch.cpu_capability\",\"AVX2\"]],\"numerics\":{\"policy\":\"unenforced\",\"settings\":[[\"deterministic_algorithms\",\"false\"],[\"float32_matmul_precision\",\"x\"],[\"fp32_precision_global\",\"x\"]],\"status\":\"observed\"},\"nvidia_driver\":null,\"os_family\":\"darwin\",\"os_version\":\"27.2.1 (26B131)\",\"schema_version\":\"pathology-ai.execution-profile/1\",\"source\":\"synthetic-test\",\"thread_config\":[]}",
+   "digest": "ed1aa1f7faa8b76571c6e531b35c2d2dbae6fd2be380dc5cc19e2ca7d48cf6e7",
+   "ref": "pai-execprof-ed1aa1f7faa8b76571c6e531b35c2d2d"
+  }
+ }
+}

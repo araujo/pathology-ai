@@ -18,15 +18,23 @@ metrics. Embedding rows never pass through the in-memory artifact store.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 
 from domain.capabilities import PreprocessingRequirements, require_capabilities
 from domain.embedding import (
+    AnyEmbeddingManifest,
+    BatchBudget,
     BatchPolicy,
     EmbeddingManifest,
+    EmbeddingManifestV2,
     EmbeddingMetrics,
+    EmbeddingRecord,
     EmbeddingRunIdentity,
+    EmbeddingRunIdentityV2,
     EmbeddingStoreHeader,
+    EncoderIdentity,
+    ModelInputSpec,
     PixelState,
     Precision,
     PrefetchPolicy,
@@ -36,6 +44,8 @@ from domain.embedding import (
     StoreDescriptor,
     StoreLayout,
     StoreState,
+    StoreVerification,
+    TransformChain,
     build_transform_chain,
     itemsize,
     patch_ids_digest,
@@ -43,11 +53,21 @@ from domain.embedding import (
     validate_model_input,
 )
 from domain.errors import (
+    DomainError,
     EmbeddingStoreIncompatibleError,
     ExecutionUnsupportedError,
     ModelInputContractError,
     PatchBudgetExceededError,
 )
+from domain.execution import (
+    ExecutionPlacement,
+    ExecutionProfile,
+    ExecutionProvenance,
+    ProvenanceOutcome,
+    refuse_unenforceable,
+    require_qualified,
+)
+from domain.foundation import parse_device
 from domain.ids import Version
 from domain.image import ChannelOrder
 from domain.manifest import PatchManifest, PixelStorage
@@ -63,11 +83,14 @@ from ports import (
     EMBEDDING_STORE_EXTRA,
     DataValue,
     EmbeddingBagPayload,
+    EmbeddingBagPayloadV2,
     EmbeddingEncoder,
     EmbeddingEncoderFactory,
     EmbeddingStoreProvider,
     OpenedImage,
     PatchManifestPayload,
+    ProvenanceRecorder,
+    RuntimeObserver,
     StageContext,
 )
 
@@ -131,6 +154,28 @@ def _resample(cfg: Mapping[str, ConfigValue]) -> ResampleMethod | None:
         raise ModelInputContractError(f"unknown resampling method {text!r}") from None
 
 
+def identity_version(cfg: Mapping[str, ConfigValue]) -> int:
+    """`identity_version`: 1 (the default; unchanged until G9-NUMERICS) or 2 (SPEC-009)."""
+    version = cfg_int(cfg, "identity_version", 1)
+    if version not in (1, 2):
+        raise ModelInputContractError(f"identity_version must be 1 or 2, got {version}")
+    return version
+
+
+def _frameworks(identity: EncoderIdentity) -> tuple[str, ...]:
+    """The packages executing an encoder's numerics, as its identity declares them."""
+    return tuple(
+        sorted(
+            k.removeprefix("runtime.") for k, _ in identity.parameters if k.startswith("runtime.")
+        )
+    )
+
+
+def _utc() -> str:
+    t = time.time()
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + f".{int(t % 1 * 1e6):06d}Z"
+
+
 def _recovery(cfg: Mapping[str, ConfigValue]) -> RecoveryPolicy:
     try:
         return RecoveryPolicy(cfg_str(cfg, "recovery", "resume_verified"))
@@ -141,8 +186,21 @@ def _recovery(cfg: Mapping[str, ConfigValue]) -> RecoveryPolicy:
 class EmbeddingOperation:
     """Encoders are selected by name (stage config `encoder`), like tissue detectors."""
 
-    def __init__(self, encoders: Mapping[str, EmbeddingEncoderFactory]) -> None:
+    def __init__(
+        self,
+        encoders: Mapping[str, EmbeddingEncoderFactory],
+        observer: RuntimeObserver | None = None,
+    ) -> None:
         self._encoders = dict(encoders)
+        # Identity version 2 takes its execution profile from this observer only (SPEC-009).
+        self._observer = observer
+
+    def _runtime_observer(self) -> RuntimeObserver:
+        if self._observer is None:
+            from plugins.models.runtime_profile import RuntimeProfileObserver
+
+            self._observer = RuntimeProfileObserver()
+        return self._observer
 
     def add_encoder(self, factory: EmbeddingEncoderFactory) -> None:
         if factory.name in self._encoders:
@@ -188,6 +246,10 @@ class EmbeddingOperation:
         resample = _resample(cfg)
         policy = batch_policy(cfg)
         recovery = _recovery(cfg)
+        version = identity_version(cfg)
+        if version == 2:
+            # Fail closed before the encoder is created or any patch is read (SPEC-009 Unit 002).
+            refuse_unenforceable(parse_device(policy.device)[0].value)
         max_patches = cfg_int(cfg, "max_patches", 100_000)
         image, d = self._source(ctx)
         supports = bool(ctx.reader and ctx.reader.capabilities.supports_regions)
@@ -207,6 +269,11 @@ class EmbeddingOperation:
                 f"[{EMBEDDING_STORE_EXTRA!r}])",
                 ("store:embedding",),
             )
+        if version == 2 and not isinstance(provider, ProvenanceRecorder):
+            raise ExecutionUnsupportedError(
+                "identity version 2 needs a store provider that records execution provenance",
+                ("store:provenance",),
+            )
         encoder = factory.create(cfg)
         try:
             return {
@@ -222,6 +289,7 @@ class EmbeddingOperation:
                     recovery,
                     conversions,
                     resample,
+                    version,
                 )
             }
         finally:
@@ -273,7 +341,8 @@ class EmbeddingOperation:
         recovery: RecoveryPolicy,
         conversions: frozenset[tuple[ChannelOrder, ChannelOrder]],
         resample: ResampleMethod | None,
-    ) -> EmbeddingBagPayload:
+        version: int = 1,
+    ) -> EmbeddingBagPayload | EmbeddingBagPayloadV2:
         spec, identity = encoder.input_spec, encoder.identity
         r = manifest.resolved
         source_state = PixelState.of_patch(
@@ -307,7 +376,13 @@ class EmbeddingOperation:
             + encoder.working_bytes(min(policy.max_batch_patches, len(manifest.patches))),
         )
         records = records_from_manifest(manifest)
-        run = EmbeddingRunIdentity(
+        started = _utc()
+        observed: tuple[ExecutionProfile, ExecutionPlacement] | None = None
+        profile_notes: tuple[str, ...] = ()
+        if version == 2:
+            observed = self._runtime_observer().observe(policy.device, _frameworks(identity))
+            profile_notes = require_qualified(observed[0])  # incomplete or unqualified: refused
+        run: EmbeddingRunIdentity | EmbeddingRunIdentityV2 = EmbeddingRunIdentity(
             image_id=d.image_id,
             source_integrity=d.asset.source_checksum,
             scene=d.scene,
@@ -320,6 +395,22 @@ class EmbeddingOperation:
             precision=policy.precision,
             device=policy.device,
         )
+        if observed is not None:
+            profile = observed[0]
+            run = EmbeddingRunIdentityV2(
+                image_id=d.image_id,
+                source_integrity=d.asset.source_checksum,
+                scene=d.scene,
+                plan_digest=plan.plan_digest,
+                patch_manifest_digest=manifest.manifest_digest,
+                records_digest=patch_ids_digest(records),
+                encoder=identity,
+                input_spec=spec,
+                transforms=chain,
+                precision=policy.precision,
+                device_kind=profile.device_kind,
+                execution_profile=profile,
+            )
         header = EmbeddingStoreHeader(
             store_id=run.store_id,
             identity=run,
@@ -327,8 +418,89 @@ class EmbeddingOperation:
                 len(records), identity.output_dim, identity.output_dtype, budget.batch_patches
             ),
             records=records,
+            schema_version=run.schema_version,
         )
         source = LazyPatchSource(image, d, r.width_px, r.height_px)
+        try:
+            payload, outcome = self._embed_into_store(
+                ctx,
+                d,
+                plan,
+                manifest,
+                encoder,
+                provider,
+                policy,
+                recovery,
+                budget,
+                records,
+                spec,
+                identity,
+                chain,
+                resolution,
+                run,
+                header,
+                source,
+                observed,
+                profile_notes,
+            )
+        except BaseException as exc:
+            if observed is not None and isinstance(provider, ProvenanceRecorder):
+                code = exc.code if isinstance(exc, DomainError) else type(exc).__name__
+                try:
+                    provider.record_provenance(
+                        ExecutionProvenance(
+                            "embedding-store",
+                            header.store_id,
+                            run.value,
+                            observed[0].ref,
+                            observed[1],
+                            ProvenanceOutcome.FAILED,
+                            code,
+                            started,
+                            _utc(),
+                        )
+                    )
+                except Exception as secondary:  # never mask the original failure
+                    exc.add_note(f"execution provenance could not be recorded: {secondary}")
+            raise
+        if observed is not None and isinstance(provider, ProvenanceRecorder):
+            provider.record_provenance(
+                ExecutionProvenance(
+                    "embedding-store",
+                    header.store_id,
+                    run.value,
+                    observed[0].ref,
+                    observed[1],
+                    outcome,
+                    None,
+                    started,
+                    _utc(),
+                )
+            )
+        return payload
+
+    def _embed_into_store(
+        self,
+        ctx: StageContext,
+        d: ImageDescription,
+        plan: PatchPlan,
+        manifest: PatchManifest,
+        encoder: EmbeddingEncoder,
+        provider: EmbeddingStoreProvider,
+        policy: BatchPolicy,
+        recovery: RecoveryPolicy,
+        budget: BatchBudget,
+        records: tuple[EmbeddingRecord, ...],
+        spec: ModelInputSpec,
+        identity: EncoderIdentity,
+        chain: TransformChain,
+        resolution: ResolutionRecord,
+        run: EmbeddingRunIdentity | EmbeddingRunIdentityV2,
+        header: EmbeddingStoreHeader,
+        source: LazyPatchSource,
+        observed: tuple[ExecutionProfile, ExecutionPlacement] | None,
+        profile_notes: tuple[str, ...],
+    ) -> tuple[EmbeddingBagPayload | EmbeddingBagPayloadV2, ProvenanceOutcome]:
         store = provider.open(header, recovery=recovery)
         try:
             inspection = store.inspect()
@@ -349,41 +521,64 @@ class EmbeddingOperation:
             # Limitations are deterministic statements of the configured encoder; they must not
             # depend on whether this run encoded or reused the store.
             report = encoder.runtime_report()
-            out = EmbeddingManifest(
-                image_id=d.image_id,
-                source_integrity=d.asset.source_checksum,
-                scene=d.scene,
-                pipeline=ctx.pipeline,
-                reader=d.reader,
-                backend=d.backend,
-                operation=self.component,
-                plan_digest=plan.plan_digest,
-                patch_manifest_digest=manifest.manifest_digest,
-                patch_manifest_schema=manifest.schema_version,
-                patch_pixel_storage=manifest.pixel_storage,
-                run_identity=run.value,
-                encoder=identity,
-                input_spec=spec,
-                transforms=chain,
-                resolution=resolution,
-                precision=policy.precision,
-                device=policy.device,
-                embedding_dim=identity.output_dim,
-                embedding_dtype=identity.output_dtype,
-                row_count=len(records),
-                records=records,
-                store=StoreDescriptor(
-                    format=provider.format,
-                    schema_version=header.schema_version,
-                    store_id=header.store_id,
-                    chunk_rows=header.layout.chunk_rows,
-                    chunk_count=header.layout.chunk_count,
-                    chunks_digest=verified.chunks_digest,
-                ),
-                content_digest=verified.content_digest,
-                status=StoreState.FINALIZED,
-                limitations=_limitations(identity.synthetic, resolution, chain.names)
-                + report.limitations,
+            limitations = (
+                _limitations(identity.synthetic, resolution, chain.names) + report.limitations
+            )
+            out: AnyEmbeddingManifest = (
+                EmbeddingManifest(
+                    image_id=d.image_id,
+                    source_integrity=d.asset.source_checksum,
+                    scene=d.scene,
+                    pipeline=ctx.pipeline,
+                    reader=d.reader,
+                    backend=d.backend,
+                    operation=self.component,
+                    plan_digest=plan.plan_digest,
+                    patch_manifest_digest=manifest.manifest_digest,
+                    patch_manifest_schema=manifest.schema_version,
+                    patch_pixel_storage=manifest.pixel_storage,
+                    run_identity=run.value,
+                    encoder=identity,
+                    input_spec=spec,
+                    transforms=chain,
+                    resolution=resolution,
+                    precision=policy.precision,
+                    device=policy.device,
+                    embedding_dim=identity.output_dim,
+                    embedding_dtype=identity.output_dtype,
+                    row_count=len(records),
+                    records=records,
+                    store=StoreDescriptor(
+                        format=provider.format,
+                        schema_version=header.schema_version,
+                        store_id=header.store_id,
+                        chunk_rows=header.layout.chunk_rows,
+                        chunk_count=header.layout.chunk_count,
+                        chunks_digest=verified.chunks_digest,
+                    ),
+                    content_digest=verified.content_digest,
+                    status=StoreState.FINALIZED,
+                    limitations=limitations,
+                )
+                if observed is None
+                else self._manifest_v2(
+                    ctx,
+                    d,
+                    plan,
+                    manifest,
+                    run,
+                    identity,
+                    spec,
+                    chain,
+                    resolution,
+                    policy,
+                    records,
+                    provider,
+                    header,
+                    verified,
+                    observed[0],
+                    limitations + profile_notes,
+                )
             )
             if reused:
                 if inspection.finalized_manifest_digest != out.manifest_digest:
@@ -407,9 +602,96 @@ class EmbeddingOperation:
             max_live_regions=source.max_live,
             budget=budget,
             reused_finalized_store=reused,
-            encoder_resources=report.resources,
+            encoder_resources=report.resources
+            + (() if observed is None else _placement_resources(observed[1])),
         )
-        return EmbeddingBagPayload(out, reference, metrics)
+        outcome = (
+            ProvenanceOutcome.REUSED
+            if reused
+            else ProvenanceOutcome.RESUMED
+            if inspection.committed
+            else ProvenanceOutcome.CREATED
+        )
+        payload: EmbeddingBagPayload | EmbeddingBagPayloadV2 = (
+            EmbeddingBagPayloadV2(out, reference, metrics)
+            if isinstance(out, EmbeddingManifestV2)
+            else EmbeddingBagPayload(out, reference, metrics)
+        )
+        return payload, outcome
+
+    def _manifest_v2(
+        self,
+        ctx: StageContext,
+        d: ImageDescription,
+        plan: PatchPlan,
+        manifest: PatchManifest,
+        run: EmbeddingRunIdentity | EmbeddingRunIdentityV2,
+        identity: EncoderIdentity,
+        spec: ModelInputSpec,
+        chain: TransformChain,
+        resolution: ResolutionRecord,
+        policy: BatchPolicy,
+        records: tuple[EmbeddingRecord, ...],
+        provider: EmbeddingStoreProvider,
+        header: EmbeddingStoreHeader,
+        verified: StoreVerification,
+        profile: ExecutionProfile,
+        limitations: tuple[str, ...],
+    ) -> EmbeddingManifestV2:
+        """The v2 manifest: no placement, no ordinal (they would reach dataset digests)."""
+        return EmbeddingManifestV2(
+            image_id=d.image_id,
+            source_integrity=d.asset.source_checksum,
+            scene=d.scene,
+            pipeline=ctx.pipeline,
+            reader=d.reader,
+            backend=d.backend,
+            operation=self.component,
+            plan_digest=plan.plan_digest,
+            patch_manifest_digest=manifest.manifest_digest,
+            patch_manifest_schema=manifest.schema_version,
+            patch_pixel_storage=manifest.pixel_storage,
+            run_identity=run.value,
+            encoder=identity,
+            input_spec=spec,
+            transforms=chain,
+            resolution=resolution,
+            precision=policy.precision,
+            device_kind=profile.device_kind,
+            execution_profile=profile,
+            embedding_dim=identity.output_dim,
+            embedding_dtype=identity.output_dtype,
+            row_count=len(records),
+            records=records,
+            store=StoreDescriptor(
+                format=provider.format,
+                schema_version=header.schema_version,
+                store_id=header.store_id,
+                chunk_rows=header.layout.chunk_rows,
+                chunk_count=header.layout.chunk_count,
+                chunks_digest=verified.chunks_digest,
+            ),
+            content_digest=verified.content_digest,
+            status=StoreState.FINALIZED,
+            limitations=limitations,
+        )
+
+
+def _placement_resources(p: ExecutionPlacement) -> tuple[tuple[str, ConfigValue], ...]:
+    """Placement as volatile run resources (operational; never part of a manifest)."""
+    return tuple(
+        (f"placement.{k}", v)
+        for k, v in (
+            ("device", p.device),
+            ("physical_uuid", p.physical_uuid),
+            ("pci_bus_id", p.pci_bus_id),
+            ("cuda_visible_devices", p.cuda_visible_devices),
+            ("hostname", p.hostname),
+            ("worker_id", p.worker_id),
+            ("pid", p.pid),
+        )
+        if v is not None
+    )
 
 
 def _limitations(
