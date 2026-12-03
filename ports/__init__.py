@@ -31,7 +31,12 @@ from domain.embedding import (
     StoreInspection,
     StoreVerification,
 )
-from domain.execution import ExecutionPlacement, ExecutionProfile, ExecutionProvenance
+from domain.execution import (
+    ExecutionPlacement,
+    ExecutionProfile,
+    ExecutionProvenance,
+    NumericsAttestation,
+)
 from domain.foundation import EncoderDescriptor, EncoderRuntimeReport
 from domain.geometry import Level0Rect, LevelRect
 from domain.ids import ArtifactId, DatasetId, ImageId, JobId, RunId
@@ -589,8 +594,12 @@ class MILModelFactory(Protocol):
         training: TrainingConfig | None,
         class_weights: tuple[float, ...] | None = None,
         device: str = "cpu",
+        isolated_rng: bool = False,
     ) -> MILModel:
-        """A seeded model; trainable (with its optimizer) when `training` is given."""
+        """A seeded model; trainable (with its optimizer) when `training` is given.
+
+        `isolated_rng` selects the SPEC-009 Unit 003 contract (v2 experiments only): the model
+        owns its CPU and selected-device generator states; external states are preserved."""
         ...
 
 
@@ -604,10 +613,45 @@ class RuntimeObserver(Protocol):
     """
 
     def observe(
-        self, device: str, frameworks: tuple[str, ...]
+        self,
+        device: str,
+        frameworks: tuple[str, ...],
+        attestation: NumericsAttestation | None = None,
     ) -> tuple[ExecutionProfile, ExecutionPlacement]:
-        """`frameworks` names the packages that execute the numerics (numpy is always added)."""
+        """`frameworks` names the packages that execute the numerics (numpy is always added).
+
+        With a current `attestation` (SPEC-009 Unit 003), the numerics are the attested,
+        enforced ones (`execution-profile/2`). Without one they are observed
+        (`execution-profile/1`). A stale or foreign attestation is refused."""
         ...
+
+
+class NumericalExecution(Protocol):
+    """One active numerical context (SPEC-009 Unit 003)."""
+
+    def check(self) -> None: ...
+
+    def mark_published(self) -> None: ...
+
+    def attestation(self) -> NumericsAttestation: ...
+
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+
+@runtime_checkable
+class NumericalContextProvider(Protocol):
+    """Creates numerical contexts and reports process contamination (SPEC-009 Unit 003)."""
+
+    def context(self, device: str, policy: str) -> NumericalExecution: ...
+
+    def require_clean_process(self) -> None: ...
 
 
 @runtime_checkable

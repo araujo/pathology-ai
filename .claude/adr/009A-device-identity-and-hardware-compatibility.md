@@ -108,6 +108,12 @@ The profile records what the runtime reports. On CUDA, the product name and comp
 - **Placement is provenance.** It is persisted append-only and linked to the artifact identity (SPEC-009 Unit 002 §8).
 - **No bitwise claim.** A shared compatibility profile is never presented as proof of bitwise numerical equivalence between physical devices.
 
+### D10 — Enforced profiles (Unit 003, Q-N2, Q-N3)
+
+- `execution-profile/2` describes enforced `strict-fp32@1` torch numerics, including the bound SDPA backend flags. `/1` stays unchanged, for observed numerics.
+- The profile digest is domain-tagged by its own schema, so `/1` digests are unchanged.
+- Synthetic profiles never authorize CUDA execution.
+
 ## Consequences
 
 ### Benefits

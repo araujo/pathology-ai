@@ -33,7 +33,7 @@ from application.registries import (
 )
 from application.runner import PipelineRunner
 from domain.image import ChannelOrder
-from domain.pipeline import ResourceBudget
+from domain.pipeline import PipelineDefinition, ResourceBudget
 from domain.project import ProjectDefinition
 from domain.reading import ReadLimits
 from infrastructure.config import load_pipeline, load_project
@@ -70,7 +70,7 @@ from plugins.synthetic.models import (
     SyntheticPatchEncoder,
 )
 from plugins.synthetic.operations import GridPatchOperation, TissueThresholdOperation
-from ports import Clock, JobExecutor
+from ports import Clock, JobExecutor, NumericalContextProvider
 
 ROOT_ENV_VAR = "PATHOLOGY_AI_ROOT"
 # In a source checkout this module sits next to `pipelines/` and `projects/`; in an
@@ -197,7 +197,9 @@ def build_platform(
 
     root = resolve_definitions_root(root)
     for path in sorted((root / "pipelines").glob("*.yaml")):
-        pipelines.add(load_pipeline(path))
+        definition = load_pipeline(path)
+        validate_declared_identity(definition, path.name)
+        pipelines.add(definition)
     project_definitions = {
         p.namespace: p
         for p in (load_project(path) for path in sorted((root / "projects").rglob("project.yaml")))
@@ -294,6 +296,30 @@ def build_mil_architectures() -> MILArchitectureRegistry:
     return registry
 
 
+def validate_declared_identity(definition: PipelineDefinition, where: str) -> None:
+    """Load-time validation of declarative identity settings (SPEC-009 Unit 003, I-9): every
+    `embed.patches` stage must declare a valid `identity_version` / `numerics` combination,
+    and v2 definitions must use `strict-fp32@1` on CPU or MPS (CUDA is not authorized)."""
+    from domain.errors import ModelInputContractError
+    from plugins.embedding.operations import EMBED_PATCHES, validate_identity_config
+
+    for stage in definition.stages:
+        if stage.operation == EMBED_PATCHES:
+            try:
+                validate_identity_config(stage.config_dict(), declarative=True)
+            except ModelInputContractError as exc:
+                raise ModelInputContractError(f"{where}, stage {stage.stage_id}: {exc}") from None
+
+
+def _numerical_contexts() -> NumericalContextProvider | None:
+    """The torch numerical context provider, or None when torch is not installed."""
+    try:
+        from plugins.models.numerics import NumericalContexts
+    except ModuleNotFoundError:
+        return None
+    return NumericalContexts()
+
+
 def build_mil(store_roots: Sequence[Path], checkpoint_root: Path) -> MILServices:
     """`store_roots` hold finalized embedding stores; `checkpoint_root` receives checkpoints.
 
@@ -312,5 +338,7 @@ def build_mil(store_roots: Sequence[Path], checkpoint_root: Path) -> MILServices
             checkpoints=DirectoryCheckpointStore(checkpoint_root),
             # Identity version 2 observes the real runtime; never a configured profile.
             observer=RuntimeProfileObserver(),
+            # Strict numerics (SPEC-009 Unit 003): the process-wide numerical context.
+            numerics=_numerical_contexts(),
         ),
     )

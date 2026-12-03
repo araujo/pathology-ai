@@ -43,6 +43,7 @@ from domain.errors import (
     DeviceUnavailableError,
     DomainError,
     ModelInferenceError,
+    NondeterministicOperationError,
     UnsupportedModelInputError,
 )
 from domain.foundation import DeviceKind, EncoderDescriptor, EncoderRuntimeReport, parse_device
@@ -323,6 +324,9 @@ class TorchEncoder:
         except DomainError:
             raise
         except Exception as exc:  # device errors, out-of-memory, kernel failures
+            if isinstance(exc, RuntimeError) and "deterministic" in str(exc):
+                # SPEC-009 Unit 003: no deterministic kernel under the policy; never falls back.
+                raise NondeterministicOperationError(str(exc).splitlines()[0]) from exc
             raise ModelInferenceError(
                 f"{self._identity.component.name} failed on batch {context.batch_index} "
                 f"({context.device}): {_first_line(exc)}"
@@ -331,6 +335,13 @@ class TorchEncoder:
         self._batches += 1
         self._samples += int(x.shape[0])
         return rows
+
+    def verify_numerics(self) -> None:
+        """Strict FP32 (SPEC-009 Unit 003): float parameters and buffers are float32 on the
+        encoder's device; integer and boolean tensors (indices, masks) are allowed."""
+        from plugins.models.numerics import verify_module
+
+        verify_module(self.module, self._device)
 
     def working_bytes(self, batch_patches: int) -> int:
         """Host memory of one call beyond its input and output buffers.

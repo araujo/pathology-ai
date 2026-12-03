@@ -99,6 +99,16 @@ There is no tool, code path or default that converts, rewrites, re-hashes, renam
 - Declarative v2 configuration must be supported and validated before Unit 004 (I-9), without editing C2-bound pipeline files.
 - Version-domain separation means a v1/v2 match would need a SHA-256 collision. It is not mathematical impossibility (I-11).
 
+### D9 — Legacy execution policy and recovery (Unit 003)
+
+- **Q-N6 is an intentional legacy execution-policy change.** New v1 CUDA extraction and training requests are refused. v1 artifacts remain readable and verifiable, and no v1 artifact, digest or CPU/MPS behaviour changes. SPEC-008 is untouched.
+- **Q-N7.** Continuing a partially written store requires the same physical device (`same-physical-device@1`). This is enforced from operational provenance, never from identity. A refused attempt is recorded but is not evidence of authorship. A partial store without provenance cannot be continued.
+
+### D10 — F-1 legacy execution policy (2026-12-03)
+
+- New v1 MIL training on MPS is refused (`LEGACY_EXECUTION_REFUSED`). v1 CPU training, MPS embedding extraction, reading, verification and CPU inference are preserved.
+- Historical v1 MPS validation metrics and checkpoint selection are potentially unreliable. No historical artifact is modified, and SurGen is not retrained.
+
 ## Consequences
 
 ### Benefits

@@ -1,0 +1,39 @@
+# SPEC-009 Unit 003: ENGINEERING-ONLY example of a v2 MIL experiment with the enforced numerical
+# policy strict-fp32@1 on CPU (mil-experiment-config/2). Not for scientific use until G9-NUMERICS
+# (I-5). The dataset must be built under exact@2 from embedding-store/2 bags. CUDA is refused for
+# v2 configurations (I-6). Paths are relative to this file; supply your own synthetic tables.
+schema: pathology-ai.mil-experiment-config/2
+identity: {version: 2, numerics: strict-fp32@1}
+name: spec009-engineering-v2-cpu
+task:
+  id: synthetic-binary
+  version: "1"
+  type: binary_classification
+  classes: [negative, positive]
+  positive_class: positive
+dataset:
+  id: synthetic-v2
+  version: "1"
+  labels: labels.csv
+  label_source: synthetic engineering fixture
+  label_source_version: "1"
+  compatibility_policy: exact@2
+split:
+  strategy: group-stratified@1
+  seed: 7
+  fractions: {train: 0.6, validation: 0.2, test: 0.2}
+model:
+  architecture: attention-mil
+  hyperparameters: {attention_dim: 16, dropout: 0.25, gated: true, hidden_dim: 32}
+training:
+  seed: 13
+  epochs: 3
+  batch_slides: 4
+  optimizer: {name: adam, learning_rate: 0.001, weight_decay: 0.0001}
+  gradient_clip_norm: 5.0
+  class_weighting: false
+  early_stopping: {metric: validation_loss, mode: min, patience: 3, min_delta: 0.0}
+  device: cpu
+  bags:
+    train: {max_instances: 48, seed: 13, max_batch_bytes: 67108864}
+    eval: {max_instances: null, seed: 0, max_batch_bytes: 67108864}

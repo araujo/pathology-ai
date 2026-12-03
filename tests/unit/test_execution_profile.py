@@ -267,13 +267,15 @@ def test_cpu_and_mps_qualify_for_engineering_validation_only(kind: str) -> None:
 
 
 def test_unit_002_production_code_never_claims_enforcement() -> None:
-    """B6: only the domain defines `enforced` and `strict-fp32@1`; nothing else produces them."""
+    """B6, narrowed in SPEC-009 Unit 003 (spec 009-003 §7): only the domain and the numerical
+    context (`plugins/models/numerics.py`) may produce `enforced` numerics. Other code may
+    select the policy by name, but never construct an enforced status."""
+    allowed = {"domain/execution.py", "plugins/models/numerics.py"}
     offenders = []
     for path in REPO_ROOT.glob("*/**/*.py"):
-        top = path.relative_to(REPO_ROOT).parts[0]
-        if top in ("tests", ".venv", "projects") or path.name == "execution.py":
+        rel = str(path.relative_to(REPO_ROOT))
+        if path.relative_to(REPO_ROOT).parts[0] in ("tests", ".venv", "projects") or rel in allowed:
             continue
-        text = path.read_text(encoding="utf-8")
-        if re.search(r"NumericsStatus\.ENFORCED|STRICT_FP32|strict-fp32@1", text):
-            offenders.append(str(path.relative_to(REPO_ROOT)))
+        if re.search(r"NumericsStatus\.ENFORCED", path.read_text(encoding="utf-8")):
+            offenders.append(rel)
     assert offenders == []

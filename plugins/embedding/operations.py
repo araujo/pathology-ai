@@ -18,8 +18,12 @@ metrics. Embedding rows never pass through the in-memory artifact store.
 
 from __future__ import annotations
 
+import contextlib
+import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from typing import Any
 
 from domain.capabilities import PreprocessingRequirements, require_capabilities
 from domain.embedding import (
@@ -55,17 +59,25 @@ from domain.embedding import (
 from domain.errors import (
     DomainError,
     EmbeddingStoreIncompatibleError,
+    ExecutionProfileUnqualifiedError,
     ExecutionUnsupportedError,
     ModelInputContractError,
+    NumericalContextRestoreError,
+    NumericalPolicyError,
+    NumericalPolicyViolationError,
     PatchBudgetExceededError,
 )
 from domain.execution import (
+    STRICT_FP32,
     ExecutionPlacement,
     ExecutionProfile,
     ExecutionProvenance,
+    HardwareValidationAuthorization,
     ProvenanceOutcome,
+    refuse_legacy_cuda,
     refuse_unenforceable,
     require_qualified,
+    require_same_device_continuation,
 )
 from domain.foundation import parse_device
 from domain.ids import Version
@@ -155,11 +167,52 @@ def _resample(cfg: Mapping[str, ConfigValue]) -> ResampleMethod | None:
 
 
 def identity_version(cfg: Mapping[str, ConfigValue]) -> int:
-    """`identity_version`: 1 (the default; unchanged until G9-NUMERICS) or 2 (SPEC-009)."""
+    """`identity_version`: 1 (the default; unchanged until authorized, I-4) or 2 (SPEC-009)."""
     version = cfg_int(cfg, "identity_version", 1)
     if version not in (1, 2):
         raise ModelInputContractError(f"identity_version must be 1 or 2, got {version}")
     return version
+
+
+OBSERVED_NUMERICS = "observed"
+HARDWARE_VALIDATION_EXTRA = "hardware_validation_authorization"
+
+
+def validate_identity_config(
+    cfg: Mapping[str, ConfigValue], *, declarative: bool = False
+) -> tuple[int, str]:
+    """Validate `identity_version` and `numerics` (SPEC-009 Unit 003, §8). Returns both.
+
+    Rules:
+    - `numerics` is `observed` (the default) or `strict-fp32@1`.
+    - A numerical policy needs identity version 2.
+    - Declarative definitions (pipeline files, checked when they are loaded) must pair version 2
+      with `strict-fp32@1`, and may not name a CUDA device: CUDA v2 is not authorized (I-6).
+    """
+    version = identity_version(cfg)
+    numerics = cfg_str(cfg, "numerics", OBSERVED_NUMERICS)
+    if numerics not in (OBSERVED_NUMERICS, STRICT_FP32):
+        raise ModelInputContractError(f"unknown numerical policy {numerics!r}")
+    if numerics != OBSERVED_NUMERICS and version != 2:
+        raise ModelInputContractError("a numerical policy needs identity_version 2")
+    if declarative and version == 2:
+        if numerics != STRICT_FP32:
+            raise ModelInputContractError(
+                f"a declarative identity_version 2 definition must declare numerics {STRICT_FP32}"
+            )
+        if parse_device(cfg_str(cfg, "device", "cpu"))[0].value == "cuda":
+            raise ModelInputContractError(
+                "a declarative v2 definition may not name a CUDA device (SPEC-009 I-6)"
+            )
+    return version, numerics
+
+
+def _require_clean_process() -> None:
+    """A process contaminated by a failed numerical restore runs no further workload. The
+    context module is consulted only if it was ever loaded (torch stays optional)."""
+    module = sys.modules.get("plugins.models.numerics")
+    if module is not None:
+        module.require_clean_process()
 
 
 def _frameworks(identity: EncoderIdentity) -> tuple[str, ...]:
@@ -246,10 +299,23 @@ class EmbeddingOperation:
         resample = _resample(cfg)
         policy = batch_policy(cfg)
         recovery = _recovery(cfg)
-        version = identity_version(cfg)
-        if version == 2:
-            # Fail closed before the encoder is created or any patch is read (SPEC-009 Unit 002).
-            refuse_unenforceable(parse_device(policy.device)[0].value)
+        _require_clean_process()
+        version, numerics = validate_identity_config(cfg)
+        kind = parse_device(policy.device)[0].value
+        authorization = ctx.extras.get(HARDWARE_VALIDATION_EXTRA)
+        if authorization is not None and not isinstance(
+            authorization, HardwareValidationAuthorization
+        ):
+            raise ExecutionUnsupportedError("invalid hardware-validation authorization")
+        # Fail closed before the encoder is created or any patch is read.
+        if version == 1:
+            refuse_legacy_cuda(policy.device, "embedding extraction")  # Q-N6
+        else:
+            refuse_unenforceable(kind, authorization)
+            if kind == "cuda" and numerics != STRICT_FP32:
+                raise ExecutionProfileUnqualifiedError(
+                    f"CUDA v2 extraction needs numerics {STRICT_FP32}"
+                )
         max_patches = cfg_int(cfg, "max_patches", 100_000)
         image, d = self._source(ctx)
         supports = bool(ctx.reader and ctx.reader.capabilities.supports_regions)
@@ -274,26 +340,53 @@ class EmbeddingOperation:
                 "identity version 2 needs a store provider that records execution provenance",
                 ("store:provenance",),
             )
-        encoder = factory.create(cfg)
+        if numerics == STRICT_FP32:
+            from plugins.models.numerics import NumericalContext
+
+            numerical: Any = NumericalContext(policy.device, STRICT_FP32)
+        else:
+            numerical = None
+        pending: list[ExecutionProvenance] = []
         try:
-            return {
-                "embeddings": self._embed(
-                    ctx,
-                    image,
-                    d,
-                    plan,
-                    manifest,
-                    encoder,
-                    provider,
-                    policy,
-                    recovery,
-                    conversions,
-                    resample,
-                    version,
+            # Context first: the model is loaded and probed under the enforced settings.
+            with numerical if numerical is not None else contextlib.nullcontext():
+                encoder = factory.create(cfg)
+                try:
+                    payload = self._embed(
+                        ctx,
+                        image,
+                        d,
+                        plan,
+                        manifest,
+                        encoder,
+                        provider,
+                        policy,
+                        recovery,
+                        conversions,
+                        resample,
+                        version,
+                        numerical,
+                        authorization,
+                        pending,
+                    )
+                finally:
+                    encoder.close()
+        except (NumericalContextRestoreError, NumericalPolicyViolationError) as exc:
+            # A restore failure, or a violation found at release after the validated store was
+            # published: the store stays valid, the worker is contaminated (G9-NUMERICS).
+            if pending and isinstance(provider, ProvenanceRecorder):
+                provider.record_provenance(
+                    replace(
+                        pending[0],
+                        outcome=ProvenanceOutcome.CONTAMINATED,
+                        error_code=exc.code,
+                        finished_at=_utc(),
+                    )
                 )
-            }
-        finally:
-            encoder.close()
+            raise
+        if pending and isinstance(provider, ProvenanceRecorder):
+            provider.record_provenance(pending[0])
+        return {"embeddings": payload}
 
     @staticmethod
     def _source(ctx: StageContext) -> tuple[OpenedImage, ImageDescription]:
@@ -342,6 +435,9 @@ class EmbeddingOperation:
         conversions: frozenset[tuple[ChannelOrder, ChannelOrder]],
         resample: ResampleMethod | None,
         version: int = 1,
+        numerical: Any = None,
+        authorization: HardwareValidationAuthorization | None = None,
+        pending: list[ExecutionProvenance] | None = None,
     ) -> EmbeddingBagPayload | EmbeddingBagPayloadV2:
         spec, identity = encoder.input_spec, encoder.identity
         r = manifest.resolved
@@ -380,8 +476,20 @@ class EmbeddingOperation:
         observed: tuple[ExecutionProfile, ExecutionPlacement] | None = None
         profile_notes: tuple[str, ...] = ()
         if version == 2:
-            observed = self._runtime_observer().observe(policy.device, _frameworks(identity))
-            profile_notes = require_qualified(observed[0])  # incomplete or unqualified: refused
+            attestation = None
+            if numerical is not None:
+                verify = getattr(encoder, "verify_numerics", None)
+                if verify is None:
+                    raise NumericalPolicyError(
+                        f"{STRICT_FP32} needs an encoder that verifies its dtypes (a torch encoder)"
+                    )
+                verify()
+                attestation = numerical.attestation()
+            observed = self._runtime_observer().observe(
+                policy.device, _frameworks(identity), attestation
+            )
+            # Incomplete, unqualified or unauthorized profiles are refused here.
+            profile_notes = require_qualified(observed[0], authorization)
         run: EmbeddingRunIdentity | EmbeddingRunIdentityV2 = EmbeddingRunIdentity(
             image_id=d.image_id,
             source_integrity=d.asset.source_checksum,
@@ -421,6 +529,23 @@ class EmbeddingOperation:
             schema_version=run.schema_version,
         )
         source = LazyPatchSource(image, d, r.width_px, r.height_px)
+        prior: tuple[ExecutionProvenance, ...] = ()
+        if observed is not None and isinstance(provider, ProvenanceRecorder):
+            prior = provider.provenance(header.store_id)  # before this session's records
+            if numerical is not None:  # STARTED survives SIGKILL: it names this session's device
+                provider.record_provenance(
+                    ExecutionProvenance(
+                        "embedding-store",
+                        header.store_id,
+                        run.value,
+                        observed[0].ref,
+                        observed[1],
+                        ProvenanceOutcome.STARTED,
+                        None,
+                        started,
+                        _utc(),
+                    )
+                )
         try:
             payload, outcome = self._embed_into_store(
                 ctx,
@@ -442,6 +567,9 @@ class EmbeddingOperation:
                 source,
                 observed,
                 profile_notes,
+                prior,
+                None if numerical is None else numerical.check,
+                None if numerical is None else numerical.mark_published,
             )
         except BaseException as exc:
             if observed is not None and isinstance(provider, ProvenanceRecorder):
@@ -464,19 +592,21 @@ class EmbeddingOperation:
                     exc.add_note(f"execution provenance could not be recorded: {secondary}")
             raise
         if observed is not None and isinstance(provider, ProvenanceRecorder):
-            provider.record_provenance(
-                ExecutionProvenance(
-                    "embedding-store",
-                    header.store_id,
-                    run.value,
-                    observed[0].ref,
-                    observed[1],
-                    outcome,
-                    None,
-                    started,
-                    _utc(),
-                )
+            record = ExecutionProvenance(
+                "embedding-store",
+                header.store_id,
+                run.value,
+                observed[0].ref,
+                observed[1],
+                outcome,
+                None,
+                started,
+                _utc(),
             )
+            if pending is not None and numerical is not None:
+                pending.append(record)  # written after the context has been released
+            else:
+                provider.record_provenance(record)
         return payload
 
     def _embed_into_store(
@@ -500,10 +630,23 @@ class EmbeddingOperation:
         source: LazyPatchSource,
         observed: tuple[ExecutionProfile, ExecutionPlacement] | None,
         profile_notes: tuple[str, ...],
+        prior: tuple[ExecutionProvenance, ...] = (),
+        check: Callable[[], None] | None = None,
+        published: Callable[[], None] | None = None,
     ) -> tuple[EmbeddingBagPayload | EmbeddingBagPayloadV2, ProvenanceOutcome]:
         store = provider.open(header, recovery=recovery)
         try:
             inspection = store.inspect()
+            if (
+                observed is not None
+                and inspection.committed
+                and inspection.state is not StoreState.FINALIZED
+            ):
+                # Q-N7: continuing a partially written store on another physical device is not
+                # authorized. Enforced from provenance; the identity never binds placement.
+                require_same_device_continuation(prior, observed[1])
+            if check is not None:
+                check()  # before protected work
             reused = inspection.state is StoreState.FINALIZED
             counters = None
             if not reused:
@@ -516,6 +659,7 @@ class EmbeddingOperation:
                     budget=budget,
                     policy=policy,
                     skip=inspection.committed_indices,
+                    before_commit=check,
                 )
             verified = store.verify()
             # Limitations are deterministic statements of the configured encoder; they must not
@@ -586,7 +730,11 @@ class EmbeddingOperation:
                         "the store was finalized with different provenance; it is not overwritten"
                     )
             else:
+                if check is not None:
+                    check()  # immediately before publication
                 store.finalize(out)
+            if published is not None:
+                published()  # validated store established (created, resumed or reused)
             reference = store.reference
         finally:
             store.close()

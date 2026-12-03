@@ -1,0 +1,114 @@
+# SPEC-009 Unit 003: UNI patch embedding under identity version 2 with the enforced numerical
+# policy strict-fp32@1 (separate definition; the C2-bound wsi-patch-embedding-uni.v1.yaml is
+# untouched). Stages, operations and every protocol value are identical to 1.0.0; only the embed
+# stage additionally declares `identity_version: 2` and `numerics: strict-fp32@1`.
+# ENGINEERING VALIDATION ONLY until G9-NUMERICS (I-5): CPU by default; override `embed.device`
+# to `mps` for MPS. CUDA is refused at load and at run time until a hardware-validation
+# authorization (SPEC-009 Unit 005, Q-N1); production scientific CUDA execution is prohibited
+# until G9-GPU-VALIDATION. Weights are bound exactly as for 1.0.0; nothing is downloaded.
+# UNI is CC-BY-NC-ND 4.0: non-commercial academic research only. Embeddings are not diagnoses.
+schema_version: pathology-ai.pipeline/1
+pipeline_id: wsi-patch-embedding-uni
+version: "2.0.0"
+description: Candidate tissue, 224 px patch planning and streaming UNI embedding into a durable store.
+inputs:
+  - {name: image, kind: image.pyramidal_2d, spatial_kind: pyramidal_2d}
+stages:
+  - id: tissue
+    operation: {name: tissue.detect, version: "1"}
+    inputs:
+      - {name: image, kind: image.pyramidal_2d, spatial_kind: pyramidal_2d}
+    outputs:
+      - {name: mask, kind: mask.tissue_2d}
+    config:
+      detector: saturation_otsu
+      validity_policy: require_reported
+      mask_level: -1
+      max_mask_pixels: 1048576
+      max_decoded_pixels: 67108864
+      tile_px: 2048
+      min_threshold: 8
+      open_radius: 0
+      close_radius: 0
+    resources: {memory_mb: 512}
+  - id: plan
+    operation: {name: patch.plan, version: "1"}
+    inputs:
+      - {name: image, kind: image.pyramidal_2d, spatial_kind: pyramidal_2d}
+      - {name: mask, kind: mask.tissue_2d}
+    outputs:
+      - {name: plan, kind: patch_plan}
+    config:
+      units: pixels
+      width: 224
+      height: 224
+      stride_x: 0.0
+      stride_y: 0.0
+      level: -1
+      target_spacing_um: 0.5
+      spacing_tolerance: 0.15
+      grid_origin_x: 0
+      grid_origin_y: 0
+      edge_policy: inside_only
+      min_tissue_fraction: 0.5
+      min_acquired_fraction: 0.9
+      validity_policy: require_reported
+      selection: fail_closed
+      max_patches: 100000
+      max_candidates: 1000000
+    resources: {memory_mb: 512}
+  - id: extract
+    operation: {name: patch.extract, version: "1"}
+    inputs:
+      - {name: image, kind: image.pyramidal_2d, spatial_kind: pyramidal_2d}
+      - {name: mask, kind: mask.tissue_2d}
+      - {name: plan, kind: patch_plan}
+    outputs:
+      - {name: manifest, kind: patch_manifest}
+    config:
+      materialize_pixels: false
+      batch_size: 32
+      max_patches: 100000
+      max_batch_bytes: 67108864
+      max_output_bytes: 268435456
+    resources: {memory_mb: 256}
+  - id: embed
+    operation: {name: embed.patches, version: "1"}
+    inputs:
+      - {name: plan, kind: patch_plan}
+      - {name: manifest, kind: patch_manifest}
+    outputs:
+      - {name: embeddings, kind: embedding_bag}
+    config:
+      encoder: uni
+      profile: uni-official@1
+      model_spacing_um: 0.5
+      model_spacing_tolerance: 0.15
+      channel_conversions: "bgr->rgb,rgba->rgb"
+      resample: none
+      batch_size: 16
+      max_input_batch_bytes: 33554432
+      max_output_batch_bytes: 1048576
+      memory_budget_bytes: 536870912
+      max_in_flight_batches: 1
+      prefetch: none
+      device: cpu
+      precision: fp32
+      identity_version: 2
+      numerics: strict-fp32@1
+      max_patches: 100000
+      recovery: resume_verified
+    resources: {memory_mb: 4096}
+edges:
+  - [$input.image, tissue.image]
+  - [$input.image, plan.image]
+  - [tissue.mask, plan.mask]
+  - [$input.image, extract.image]
+  - [tissue.mask, extract.mask]
+  - [plan.plan, extract.plan]
+  - [plan.plan, embed.plan]
+  - [extract.manifest, embed.manifest]
+outputs:
+  plan: plan.plan
+  manifest: extract.manifest
+  embeddings: embed.embeddings

@@ -350,6 +350,55 @@ class ExecutionProfileUnqualifiedError(ExecutionProfileError):
     code = "EXECUTION_PROFILE_UNQUALIFIED"
 
 
+class NumericalPolicyError(DomainError):
+    """A numerical policy cannot be applied or verified (SPEC-009 Unit 003). Nothing ran."""
+
+    code = "NUMERICAL_POLICY"
+
+
+class NumericalPreflightError(NumericalPolicyError):
+    """A precondition of the numerical policy is unmet (e.g. CUBLAS_WORKSPACE_CONFIG)."""
+
+    code = "NUMERICAL_PREFLIGHT"
+
+
+class NumericalPolicyViolationError(NumericalPolicyError):
+    """The enforced settings changed during protected execution; nothing is published."""
+
+    code = "NUMERICAL_POLICY_VIOLATION"
+
+
+class NumericalContextConflictError(NumericalPolicyError):
+    """Another numerical context is active in this process (other settings, thread or owner)."""
+
+    code = "NUMERICAL_CONTEXT_CONFLICT"
+
+
+class NumericalContextRestoreError(NumericalPolicyError):
+    """The previous settings could not be restored: the process is contaminated."""
+
+    code = "NUMERICAL_CONTEXT_RESTORE"
+
+
+class ProcessContaminatedError(NumericalPolicyError):
+    """An earlier restore failed in this process; no further workload may run in it."""
+
+    code = "PROCESS_CONTAMINATED"
+
+
+class NondeterministicOperationError(NumericalPolicyError):
+    """An operation has no deterministic implementation under the policy; never falls back."""
+
+    code = "NONDETERMINISTIC_OPERATION"
+
+
+class CrossDeviceContinuationError(DomainError):
+    """A partially written artifact would be continued on another physical device; the
+    recovery policy does not allow it (SPEC-009 Q-N7)."""
+
+    code = "CROSS_DEVICE_CONTINUATION"
+
+
 class StorageIOError(DomainError, OSError):
     """An operating-system I/O failure while writing a durable artifact (for example ENOSPC,
     EIO, EROFS or EACCES). It is also an `OSError` and keeps `errno`."""
@@ -392,6 +441,13 @@ class DeviceUnavailableError(CapabilityError):
     """A requested device or precision is not available or not supported by the encoder."""
 
     code = "DEVICE_UNAVAILABLE"
+
+
+class LegacyExecutionRefusedError(DeviceUnavailableError):
+    """New v1 (legacy) execution on CUDA is refused: its numerics are unenforced (SPEC-009
+    Q-N6). Reading and verifying v1 artifacts is unaffected."""
+
+    code = "LEGACY_EXECUTION_REFUSED"
 
 
 class ProfileUnavailableError(CapabilityError):

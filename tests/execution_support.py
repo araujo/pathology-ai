@@ -28,11 +28,15 @@ from domain.embedding import (
 )
 from domain.execution import (
     CUDA_NUMERICS,
+    EXECUTION_PROFILE_SCHEMA_V2,
     NUMERICS_UNENFORCED,
+    STRICT_CUDA_NUMERICS,
     STRICT_FP32,
+    STRICT_NUMERICS,
     TORCH_NUMERICS,
     ExecutionPlacement,
     ExecutionProfile,
+    NumericsAttestation,
     NumericsProfile,
     NumericsStatus,
     ProfileSource,
@@ -124,6 +128,40 @@ def make_profile(
     return ExecutionProfile(**base)
 
 
+def strict_numerics(kind: str) -> NumericsProfile:
+    """Synthetic enforced `strict-fp32@1` numerics with the `execution-profile/2` key set."""
+    keys = (*STRICT_NUMERICS, *(STRICT_CUDA_NUMERICS if kind == "cuda" else ()))
+    targets = {"float32_matmul_precision": "highest", "cublas_workspace_config": ":4096:8"}
+    true = {"deterministic_algorithms", "sdpa_math", "cudnn_deterministic"}
+    settings = tuple(
+        sorted(
+            (
+                k,
+                targets.get(
+                    k, "true" if k in true else "false" if not k.endswith("precision") else "ieee"
+                ),
+            )
+            for k in keys
+        )
+    )
+    return NumericsProfile(STRICT_FP32, NumericsStatus.ENFORCED, settings)
+
+
+def make_profile_v2(
+    kind: str = "cpu",
+    frameworks: tuple[str, ...] = ("torch",),
+    numerics_profile: NumericsProfile | None = None,
+    **fields: Any,
+) -> ExecutionProfile:
+    """A synthetic enforced profile (`execution-profile/2`)."""
+    base = make_profile(kind, frameworks, **fields)
+    return dataclasses.replace(
+        base,
+        numerics=numerics_profile or strict_numerics(kind),
+        schema_version=EXECUTION_PROFILE_SCHEMA_V2,
+    )
+
+
 def placement(device: str, **fields: Any) -> ExecutionPlacement:
     kind, index = parse_device(device)
     base: dict[str, Any] = dict(
@@ -151,14 +189,18 @@ class FakeObserver:
         self.calls: list[tuple[str, tuple[str, ...]]] = []
 
     def observe(
-        self, device: str, frameworks: tuple[str, ...]
+        self,
+        device: str,
+        frameworks: tuple[str, ...],
+        attestation: NumericsAttestation | None = None,
     ) -> tuple[ExecutionProfile, ExecutionPlacement]:
         self.calls.append((device, frameworks))
         kind = parse_device(device)[0].value
-        return (
-            make_profile(kind, frameworks, **self.profile_fields),
-            placement(device, **self.placement_fields),
-        )
+        if attestation is not None:  # synthetic, but carrying the real context's attestation
+            profile = make_profile_v2(kind, frameworks, attestation.numerics, **self.profile_fields)
+        else:
+            profile = make_profile(kind, frameworks, **self.profile_fields)
+        return profile, placement(device, **self.placement_fields)
 
 
 def with_profile(profile: ExecutionProfile, **fields: Any) -> ExecutionProfile:

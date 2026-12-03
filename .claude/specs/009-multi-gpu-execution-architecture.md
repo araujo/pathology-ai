@@ -4,7 +4,8 @@
 - G9-ARCHITECTURE: **APPROVED WITH CONDITIONS** (2026-11-29). The conditions are incorporated in §7, §12, §14 and §17.
 - G9-STORAGE: **APPROVED WITH CONDITIONS** (2026-11-29; conditions S-1 … S-9 in §12).
 - G9-IDENTITY: **APPROVED WITH CONDITIONS** (2026-12-01; conditions I-1 … I-11 in §12).
-- Accepted: Units 001 and 002. Unit 003 is in planning only. Units 004–005 are not authorized.
+- G9-NUMERICS: **APPROVED WITH CONDITIONS** (2026-12-03; conditions N-1 … N-12 in §12).
+- Accepted: Units 001, 002 and 003. Unit 004 is in planning only. Unit 005 is not authorized.
 - **Multi-GPU execution: NO-GO.**
 **Priority:** P1
 **Dependencies:** SPEC-005 (embedding store), SPEC-006 (foundation-model runtime), SPEC-007 (MIL training and checkpoints), SPEC-008 (protocol values unchanged)
@@ -236,6 +237,8 @@ Full task: `.claude/prompts/009-001-storage-and-concurrency-safety.md`.
 
 ### Unit 003 — Numerical Reproducibility
 
+**Detailed design:** `.claude/specs/009-003-numerical-reproducibility.md`. **Task:** `.claude/prompts/009-003-numerical-reproducibility.md`. Accepted at G9-NUMERICS with conditions N-1 … N-12. Decisions Q-N1 … Q-N9 in its §13.
+
 **Scope**
 - The `NumericalContext` (strict FP32, flags read back and recorded, safe restore, conflict refusal) for UNI extraction and MIL.
 - Accelerator RNG isolation in MIL.
@@ -322,7 +325,7 @@ Units 002 and 003 are ordered because the execution profile (Unit 002) defines t
 | G9-ARCHITECTURE | SPEC-009, ADR-009A/B/C, the unit plan, TASK-009-001 | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-11-29); Unit 001 authorized |
 | G9-STORAGE | Unit 001 report and tests | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-11-29); macOS / local POSIX only |
 | G9-IDENTITY | Unit 002 (report 009-002) | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-12-01); CPU/MPS engineering and synthetic tests only |
-| G9-NUMERICS | Unit 003 (CPU/MPS verified; CUDA items blocked) | Architecture reviewer | **PENDING** |
+| G9-NUMERICS | Unit 003 (CPU/MPS verified; CUDA items blocked) | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-12-03); CPU/MPS engineering only |
 | G9-ORCHESTRATION | Unit 004 | Architecture reviewer | **PENDING** |
 | G9-GPU-VALIDATION | Unit 005 on NVIDIA hardware | Architecture reviewer | **PENDING** |
 
@@ -355,6 +358,23 @@ Units 002 and 003 are ordered because the execution profile (Unit 002) defines t
 | I-9 | Declarative v2 configuration must be supported and validated before Unit 004 orchestration |
 | I-10 | All v1 artifacts, identities and compatibility policies are preserved |
 | I-11 | Version-domain separation is described accurately: separate hash domains make an accidental v1/v2 match require a SHA-256 collision. It is not claimed to be mathematically impossible |
+
+**G9-NUMERICS conditions (2026-12-03)**
+
+| # | Condition (G9-NUMERICS, 2026-12-03) |
+|---|---|
+| N-1 | H1–H8 become executable hardware tests and run on NVIDIA in Unit 005 |
+| N-2 | Real UNI strict-numerics execution remains unverified |
+| N-3 | Enforced profiles attest runtime settings, not hardware-level numerical equivalence |
+| N-4 | The default `identity_version` remains 1 |
+| N-5 | v2 remains engineering-only |
+| N-6 | Production CUDA remains prohibited |
+| N-7 | Cross-device continuation remains prohibited until explicitly validated and approved |
+| N-8 | Interrupted MIL training restarts from the beginning |
+| N-9 | Checkpoint reuse is not training resume |
+| N-10 | Unit 004 enforces one active workload per worker process |
+| N-11 | Contaminated workers are terminated |
+| N-12 | CUDA environment variables are supplied before worker launch |
 
 **Rules**
 - No unit starts before its predecessor's gate is approved, and no gate is self-approved.

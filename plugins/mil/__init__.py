@@ -94,6 +94,7 @@ class TorchMILFactory:
         training: TrainingConfig | None,
         class_weights: tuple[float, ...] | None = None,
         device: str = "cpu",
+        isolated_rng: bool = False,
     ) -> TorchMILModel:
         if (spec.architecture, spec.architecture_version) != (
             self._descriptor.name,
@@ -115,4 +116,5 @@ class TorchMILFactory:
             training=training,
             class_weights=class_weights,
             device=device,
+            isolated_rng=isolated_rng,
         )

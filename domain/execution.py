@@ -28,13 +28,19 @@ from dataclasses import dataclass, fields
 from enum import StrEnum
 
 from domain.errors import (
+    CrossDeviceContinuationError,
     ExecutionProfileError,
     ExecutionProfileIncompleteError,
     ExecutionProfileUnqualifiedError,
+    LegacyExecutionRefusedError,
 )
 from domain.hashing import digest, to_canonical
 
-EXECUTION_PROFILE_SCHEMA = "pathology-ai.execution-profile/1"
+EXECUTION_PROFILE_SCHEMA = "pathology-ai.execution-profile/1"  # observed numerics (Unit 002)
+# SPEC-009 Unit 003 (Q-N2): enforced numerics only. /1 keeps its schema, key sets and digests;
+# an observed profile is never rewritten into an enforced one.
+EXECUTION_PROFILE_SCHEMA_V2 = "pathology-ai.execution-profile/2"
+PROFILE_SCHEMAS = (EXECUTION_PROFILE_SCHEMA, EXECUTION_PROFILE_SCHEMA_V2)
 EXECUTION_PROVENANCE_SCHEMA = "pathology-ai.execution-provenance/1"
 UNKNOWN = "unknown"
 DEVICE_KINDS = ("cpu", "cuda", "mps")
@@ -51,6 +57,32 @@ CUDA_NUMERICS = (
     "cudnn_rnn_fp32_precision",
     "matmul_fp32_precision",
 )
+
+# `strict-fp32@1` settings, read back from the runtime (spec 009-003 §4.2). Every precision level
+# is set explicitly; the attention backend is bound (Q-N3).
+STRICT_NUMERICS = (
+    "autocast_cpu",
+    "autocast_device",
+    "cuda_matmul_fp32_precision",
+    "cudnn_conv_fp32_precision",
+    "cudnn_fp32_precision",
+    "cudnn_rnn_fp32_precision",
+    "deterministic_algorithms",
+    "deterministic_warn_only",
+    "float32_matmul_precision",
+    "fp32_precision_global",
+    "mkldnn_conv_fp32_precision",
+    "mkldnn_fp32_precision",
+    "mkldnn_matmul_fp32_precision",
+    "mkldnn_rnn_fp32_precision",
+    "sdpa_cudnn",
+    "sdpa_flash",
+    "sdpa_math",
+    "sdpa_mem_efficient",
+)
+STRICT_CUDA_NUMERICS = ("cublas_workspace_config", "cudnn_benchmark", "cudnn_deterministic")
+ENGINEERING_HARDWARE_VALIDATION = "engineering-hardware-validation"
+CONTINUATION_POLICY = "same-physical-device@1"  # Q-N7: initial recovery contract
 
 Pairs = tuple[tuple[str, str], ...]
 
@@ -121,7 +153,7 @@ class ExecutionProfile:
     schema_version: str = EXECUTION_PROFILE_SCHEMA
 
     def __post_init__(self) -> None:
-        if self.schema_version != EXECUTION_PROFILE_SCHEMA:
+        if self.schema_version not in PROFILE_SCHEMAS:
             raise ExecutionProfileError(f"unsupported execution profile {self.schema_version!r}")
         kind = self.device_kind
         if kind not in DEVICE_KINDS:
@@ -153,9 +185,16 @@ class ExecutionProfile:
         for name, needed in (("blas", cpu), ("thread_config", cpu)):
             if not needed and getattr(self, name):
                 raise ExecutionProfileError(f"{name} does not apply to {kind} profiles")
-        expected = set(CUDA_NUMERICS if cuda else ()) | set(
-            TORCH_NUMERICS if "torch" in dict(self.frameworks) else ()
-        )
+        torch = "torch" in dict(self.frameworks)
+        if self.schema_version == EXECUTION_PROFILE_SCHEMA_V2:
+            if not (self.numerics.enforced and self.numerics.policy == STRICT_FP32 and torch):
+                raise ExecutionProfileError(
+                    f"{EXECUTION_PROFILE_SCHEMA_V2} describes enforced {STRICT_FP32} torch "
+                    "numerics only"
+                )
+            expected = set(STRICT_NUMERICS) | set(STRICT_CUDA_NUMERICS if cuda else ())
+        else:
+            expected = set(CUDA_NUMERICS if cuda else ()) | set(TORCH_NUMERICS if torch else ())
         if {k for k, _ in self.numerics.settings} != expected:
             raise ExecutionProfileError(
                 f"numerics settings must be exactly {sorted(expected)} for this runtime"
@@ -182,7 +221,7 @@ class ExecutionProfile:
     def digest(self) -> str:
         """Domain-separated: hashed under the profile schema tag, so it differs from digests of
         other document kinds unless SHA-256 collides (separation, not impossibility)."""
-        return digest({"domain": EXECUTION_PROFILE_SCHEMA, "profile": to_canonical(self)})
+        return digest({"domain": self.schema_version, "profile": to_canonical(self)})
 
     @property
     def ref(self) -> str:
@@ -211,40 +250,119 @@ def describe_profile_difference(a: ExecutionProfile, b: ExecutionProfile) -> str
     return ", ".join(names) or "none"
 
 
-def refuse_unenforceable(device_kind: str) -> None:
-    """Fail closed before any work when the device kind cannot meet its numerical contract.
+@dataclass(frozen=True, slots=True)
+class HardwareValidationAuthorization:
+    """A recorded authorization for **engineering hardware validation** on CUDA (SPEC-009 Q-N1).
 
-    No CUDA numerical policy can be enforced until SPEC-009 Unit 003. Every CUDA v2 request is
-    therefore refused before patches are read or training starts.
+    It is not a bypass flag. It is loaded from the reviewed authorization registry by the
+    composition root and names its purpose, scope, approver and reference. It never authorizes
+    production scientific execution: that remains prohibited until G9-GPU-VALIDATION and a
+    separate scientific authorization.
     """
-    if device_kind == "cuda":
-        raise ExecutionProfileUnqualifiedError(
-            "CUDA execution under identity version 2 requires the enforced numerical policy "
-            f"{STRICT_FP32} (SPEC-009 Unit 003, not implemented); refused before any work"
+
+    authorization_id: str
+    purpose: str
+    device_kinds: tuple[str, ...]
+    approved_by: str
+    approved_on: str
+    reference: str
+
+    def __post_init__(self) -> None:
+        if self.purpose != ENGINEERING_HARDWARE_VALIDATION:
+            raise ExecutionProfileError(f"unsupported authorization purpose {self.purpose!r}")
+        for name in ("authorization_id", "approved_by", "approved_on", "reference"):
+            if not getattr(self, name):
+                raise ExecutionProfileError(f"authorization {name} is required")
+        if not set(self.device_kinds) <= set(DEVICE_KINDS) or not self.device_kinds:
+            raise ExecutionProfileError("authorization device kinds are invalid")
+
+    @property
+    def limitation(self) -> str:
+        return (
+            f"engineering hardware validation under authorization {self.authorization_id} "
+            f"({self.reference}); not production scientific execution"
         )
 
 
-def require_qualified(profile: ExecutionProfile) -> tuple[str, ...]:
+@dataclass(frozen=True, slots=True)
+class NumericsAttestation:
+    """Issued only by an active, verified numerical context (`plugins.models.numerics`).
+
+    `token` identifies the activation. Consumers must ask the issuing context whether the token
+    is still current: a stale, inactive or violated attestation is refused.
+    """
+
+    token: str
+    device: str
+    numerics: NumericsProfile
+
+    def __post_init__(self) -> None:
+        if not self.numerics.enforced or self.numerics.policy != STRICT_FP32:
+            raise ExecutionProfileError("an attestation carries enforced strict numerics only")
+
+
+def refuse_unenforceable(
+    device_kind: str, authorization: HardwareValidationAuthorization | None = None
+) -> tuple[str, ...]:
+    """Fail closed before any work when the device kind may not execute under identity v2.
+
+    CUDA needs the enforced `strict-fp32@1` policy (SPEC-009 Unit 003) **and** an engineering
+    hardware-validation authorization (Unit 005). Production scientific CUDA execution stays
+    prohibited until G9-GPU-VALIDATION (I-6). Returns the limitations the authorization implies.
+    """
+    if device_kind != "cuda":
+        return ()
+    if (
+        authorization is None
+        or authorization.purpose != ENGINEERING_HARDWARE_VALIDATION
+        or "cuda" not in authorization.device_kinds
+    ):
+        raise ExecutionProfileUnqualifiedError(
+            "CUDA execution under identity version 2 requires the enforced numerical policy "
+            f"{STRICT_FP32} (SPEC-009 Unit 003) and an engineering hardware-validation "
+            "authorization (SPEC-009 Unit 005); production scientific CUDA execution is "
+            "prohibited until G9-GPU-VALIDATION; refused before any work"
+        )
+    return (authorization.limitation,)
+
+
+def require_qualified(
+    profile: ExecutionProfile, authorization: HardwareValidationAuthorization | None = None
+) -> tuple[str, ...]:
     """Fail closed unless `profile` may produce a v2 artifact; returns the limitations it implies.
 
     - An incomplete profile is always refused.
-    - CUDA additionally needs `numerics.status == enforced` and policy `strict-fp32@1`.
-    - CPU and MPS with observed numerics are allowed for engineering validation only (review
-      decision Q-A9). The returned limitations say so.
+    - Enforced numerics exist only in `execution-profile/2`. Observed ones are never promoted.
+    - CUDA additionally needs a runtime-observed, enforced profile and an engineering
+      hardware-validation authorization. Synthetic profiles never authorize CUDA execution.
+    - CPU and MPS are engineering validation only until G9-NUMERICS (I-5). The returned
+      limitations say so.
     """
     if not profile.complete:
         raise ExecutionProfileIncompleteError(
             f"the execution profile is incomplete; unobserved: {', '.join(profile.missing)}"
         )
-    refuse_unenforceable(profile.device_kind)
     n = profile.numerics
-    if profile.device_kind == "cuda" and not (n.enforced and n.policy == STRICT_FP32):
-        raise ExecutionProfileUnqualifiedError("the CUDA numerical policy is not enforced")
-    notes: list[str] = []
+    notes: list[str] = list(refuse_unenforceable(profile.device_kind, authorization))
+    if n.enforced and profile.schema_version != EXECUTION_PROFILE_SCHEMA_V2:
+        raise ExecutionProfileUnqualifiedError(
+            f"enforced numerics are valid only in {EXECUTION_PROFILE_SCHEMA_V2}"
+        )
+    if profile.device_kind == "cuda" and not (
+        n.enforced and n.policy == STRICT_FP32 and profile.source is ProfileSource.RUNTIME
+    ):
+        raise ExecutionProfileUnqualifiedError(
+            "CUDA needs a runtime-observed profile with enforced numerics"
+        )
     if not n.enforced:
         notes.append(
             "numerics-unenforced: the numerical policy was observed, not enforced (SPEC-009 "
             "Unit 003 pending); engineering validation only, not for scientific use"
+        )
+    else:
+        notes.append(
+            f"numerics-enforced ({STRICT_FP32}): engineering validation only until "
+            "G9-NUMERICS; equal profiles do not establish bitwise equivalence across devices"
         )
     if profile.source is ProfileSource.SYNTHETIC:
         notes.append("synthetic execution profile: produced by a test observer, tests only")
@@ -269,11 +387,15 @@ class ExecutionPlacement:
 
 
 class ProvenanceOutcome(StrEnum):
+    STARTED = "started"  # written before protected work begins (survives SIGKILL)
     CREATED = "created"
     RESUMED = "resumed"
     REUSED = "reused"
     TRAINED = "trained"
     FAILED = "failed"
+    # The artifact was validated and published, but restoring the process's numerical settings
+    # failed afterwards: execution integrity is intact, the process is contaminated.
+    CONTAMINATED = "contaminated"
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,5 +422,71 @@ class ExecutionProvenance:
             raise ExecutionProfileError(f"unsupported provenance schema {self.schema_version!r}")
         if self.artifact_kind not in ("embedding-store", "mil-checkpoint"):
             raise ExecutionProfileError(f"unknown artifact kind {self.artifact_kind!r}")
-        if (self.outcome is ProvenanceOutcome.FAILED) != (self.error_code is not None):
-            raise ExecutionProfileError("an error code is recorded exactly for failed outcomes")
+        coded = self.outcome in (ProvenanceOutcome.FAILED, ProvenanceOutcome.CONTAMINATED)
+        if coded != (self.error_code is not None):
+            raise ExecutionProfileError(
+                "an error code is recorded exactly for failed and contaminated outcomes"
+            )
+
+
+def refuse_legacy_cuda(device: str, what: str) -> None:
+    """Q-N6: new **v1** execution on CUDA is refused (fail closed). v1 CUDA numerics are
+    unenforced (TF32 convolutions, no deterministic preflight, RNG not isolated). Reading and
+    verifying existing v1 artifacts is unaffected. This is a deliberate legacy execution-policy
+    change, approved in the SPEC-009 Unit 003 review."""
+    if device.strip().partition(":")[0] == "cuda":
+        raise LegacyExecutionRefusedError(
+            f"new identity-version-1 {what} on CUDA ({device!r}) is refused (SPEC-009 Q-N6): "
+            f"v1 CUDA numerics are unenforced; use identity version 2 with {STRICT_FP32}. "
+            "Reading and verifying v1 artifacts is unaffected"
+        )
+
+
+def refuse_legacy_mps_mil_training(device: str) -> None:
+    """F-1 (G9-NUMERICS): new **v1** MIL training on MPS is refused. On torch 2.14 MPS the v1
+    float64 host conversion returns unwritten buffers, so v1 validation scores, metrics and
+    checkpoint selection on MPS are unreliable. v1 CPU training, MPS embedding extraction,
+    reading, verification and CPU inference are unaffected. v2 uses a correct conversion."""
+    if device.strip().partition(":")[0] == "mps":
+        raise LegacyExecutionRefusedError(
+            f"new identity-version-1 MIL training on MPS ({device!r}) is refused (SPEC-009 F-1): "
+            "v1 MPS validation scores are unreliable on this runtime; train v1 on CPU, or use "
+            f"identity version 2 with {STRICT_FP32}. Reading and verifying v1 artifacts is "
+            "unaffected"
+        )
+
+
+def physical_device(placement: ExecutionPlacement) -> str:
+    """The physical execution device, for the recovery contract only (never for identity)."""
+    kind = placement.device.partition(":")[0]
+    if kind == "cuda":
+        return f"cuda:{placement.physical_uuid}" if placement.physical_uuid else UNKNOWN
+    return f"{kind}@{placement.hostname}"
+
+
+def require_same_device_continuation(
+    prior: tuple[ExecutionProvenance, ...], current: ExecutionPlacement
+) -> None:
+    """`same-physical-device@1` (Q-N7): a partially written artifact may be continued only on
+    the physical device that wrote it. Operational provenance enforces this; the scientific
+    identity never binds placement. Unknown or mixed prior devices fail closed."""
+    # A refused continuation attempt wrote nothing: it is a record, not evidence of authorship.
+    writers = [r for r in prior if r.error_code != CrossDeviceContinuationError.code]
+    devices = {physical_device(r.placement) for r in writers}
+    here = physical_device(current)
+    if not writers:
+        raise CrossDeviceContinuationError(
+            f"{CONTINUATION_POLICY}: the artifact is partially written but no provenance names "
+            "the device that wrote it; the physical device is unknown and continuation cannot "
+            "be verified"
+        )
+    if UNKNOWN in devices or here == UNKNOWN:
+        raise CrossDeviceContinuationError(
+            f"{CONTINUATION_POLICY}: the physical device of a prior or the current execution is "
+            "unknown; continuation cannot be verified"
+        )
+    if devices - {here}:
+        raise CrossDeviceContinuationError(
+            f"{CONTINUATION_POLICY}: this partially written artifact was produced on "
+            f"{sorted(devices)}; continuing it on {here} is not authorized (SPEC-009 Q-N7)"
+        )

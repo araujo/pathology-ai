@@ -58,3 +58,18 @@ def test_v1_and_v2_identities_never_coincide() -> None:
     v2 = json.loads(GOLDENS_V2.read_text(encoding="utf-8"))["pipeline_v2"]
     assert v1["content_digest"] == v2["content_digest"]  # identical embedding bytes
     assert v1["store_id"] != v2["store_id"] and v1["run_identity"] != v2["run_identity"]
+
+
+# --------------------------------------------------------------------------- SPEC-009 Unit 003
+
+
+def test_enforced_profile_goldens_reproduce_and_separate_from_observed() -> None:
+    """G1: enforced (`execution-profile/2`) canonical forms are pinned; enforced and observed
+    profiles derive distinct store and experiment identities."""
+    from tests.numerics_goldens import GOLDENS_ENFORCED, compute_goldens_enforced
+
+    expected = json.loads(GOLDENS_ENFORCED.read_text(encoding="utf-8"))
+    assert json.loads(json.dumps(compute_goldens_enforced())) == expected
+    for ids in expected["identities"].values():
+        assert ids["store_id_enforced"] != ids["store_id_observed"]
+        assert ids["experiment_enforced"] != ids["experiment_observed"]

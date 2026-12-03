@@ -16,9 +16,10 @@ Test isolation (SPEC-007 P8, ADR-007 D9) is structural:
 
 from __future__ import annotations
 
+import contextlib
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, overload
 
@@ -33,15 +34,23 @@ from domain.errors import (
     MILDatasetError,
     ModelInputContractError,
     ModelSelectionError,
+    NumericalContextRestoreError,
+    NumericalPolicyError,
+    NumericalPolicyViolationError,
     SplitError,
     TestIsolationError,
 )
 from domain.execution import (
+    STRICT_FP32,
     ExecutionPlacement,
     ExecutionProfile,
     ExecutionProvenance,
+    HardwareValidationAuthorization,
+    NumericsAttestation,
     ProvenanceOutcome,
     describe_profile_difference,
+    refuse_legacy_cuda,
+    refuse_legacy_mps_mil_training,
     refuse_unenforceable,
     require_qualified,
 )
@@ -88,6 +97,8 @@ from ports import (
     MILModel,
     MILOutput,
     ModelTensor,
+    NumericalContextProvider,
+    NumericalExecution,
     ProvenanceRecorder,
     RuntimeObserver,
 )
@@ -239,6 +250,7 @@ class MILTrainingService:
         architectures: MILArchitectureRegistry,
         checkpoints: MILCheckpointStore,
         observer: RuntimeObserver | None = None,
+        numerics: NumericalContextProvider | None = None,
     ) -> None:
         self._bags = bags
         self._batches = batches
@@ -246,13 +258,17 @@ class MILTrainingService:
         self._checkpoints = checkpoints
         # Identity version 2 takes execution profiles from this observer only (SPEC-009).
         self._observer = observer
+        # Strict numerics (SPEC-009 Unit 003) run inside contexts from this provider only.
+        self._numerics = numerics
 
-    def _observe(self, device: str) -> tuple[ExecutionProfile, ExecutionPlacement]:
+    def _observe(
+        self, device: str, attestation: NumericsAttestation | None = None
+    ) -> tuple[ExecutionProfile, ExecutionPlacement]:
         if self._observer is None:
             raise ExecutionUnsupportedError(
                 "identity version 2 needs a runtime observer", ("runtime:observer",)
             )
-        return self._observer.observe(device, MIL_FRAMEWORKS)
+        return self._observer.observe(device, MIL_FRAMEWORKS, attestation)
 
     @property
     def checkpoints(self) -> MILCheckpointStore:
@@ -271,6 +287,8 @@ class MILTrainingService:
         hyperparameters: tuple[tuple[str, str | int | float | bool], ...],
         training: TrainingConfig,
         accepted_key: str | None = None,
+        numerics: str | None = None,
+        authorization: HardwareValidationAuthorization | None = None,
         identity_version: Literal[1] = 1,
     ) -> ExperimentSpec: ...
 
@@ -285,6 +303,8 @@ class MILTrainingService:
         hyperparameters: tuple[tuple[str, str | int | float | bool], ...],
         training: TrainingConfig,
         accepted_key: str | None = None,
+        numerics: str | None = None,
+        authorization: HardwareValidationAuthorization | None = None,
         identity_version: Literal[2],
     ) -> ExperimentSpecV2: ...
 
@@ -299,6 +319,8 @@ class MILTrainingService:
         hyperparameters: tuple[tuple[str, str | int | float | bool], ...],
         training: TrainingConfig,
         accepted_key: str | None = None,
+        numerics: str | None = None,
+        authorization: HardwareValidationAuthorization | None = None,
         identity_version: int,
     ) -> AnyExperimentSpec: ...
 
@@ -312,6 +334,8 @@ class MILTrainingService:
         hyperparameters: tuple[tuple[str, str | int | float | bool], ...],
         training: TrainingConfig,
         accepted_key: str | None = None,
+        numerics: str | None = None,
+        authorization: HardwareValidationAuthorization | None = None,
         identity_version: int = 1,
     ) -> AnyExperimentSpec:
         """Bind an experiment to one dataset, one split and one embedding identity.
@@ -337,10 +361,23 @@ class MILTrainingService:
             )
         factory = self._architectures.resolve(architecture)
         spec = factory.descriptor.spec(dataset.feature_dim, dataset.task, hyperparameters)
+        if numerics not in (None, STRICT_FP32):
+            raise ModelInputContractError(f"unknown numerical policy {numerics!r}")
+        if numerics is not None and identity_version != 2:
+            raise ModelInputContractError("a numerical policy needs identity version 2")
         if identity_version == 2:
-            refuse_unenforceable(parse_device(training.device)[0].value)
-            profile, _ = self._observe(training.device)
-            require_qualified(profile)
+            refuse_unenforceable(parse_device(training.device)[0].value, authorization)
+            if numerics is not None:
+                if self._numerics is None:
+                    raise ExecutionUnsupportedError(
+                        "enforced numerics need a numerical context provider",
+                        ("runtime:numerics",),
+                    )
+                with self._numerics.context(training.device, numerics) as ctx:
+                    profile, _ = self._observe(training.device, ctx.attestation())
+            else:
+                profile, _ = self._observe(training.device)
+            require_qualified(profile, authorization)
             return ExperimentSpecV2(
                 name=name,
                 task=dataset.task,
@@ -398,6 +435,7 @@ class MILTrainingService:
         split: SplitManifest,
         *,
         placement: str | None = None,
+        authorization: HardwareValidationAuthorization | None = None,
     ) -> TrainingOutcome:
         """Train, or reuse the verified checkpoint of the same experiment.
 
@@ -405,11 +443,23 @@ class MILTrainingService:
         declared kind and must have that kind. The profile observed on it must equal the declared
         one, so an experiment is never silently trained on other hardware. The placement is
         recorded as provenance only.
+
+        Under `strict-fp32@1` (SPEC-009 Unit 003) training runs inside the numerical context.
+        The enforced profile is attested and compared before the claim; settings are checked
+        before work, after every epoch and immediately before publication. A restore failure
+        after a valid publication contaminates the process and is recorded as such.
+
+        v1 on CUDA is refused (Q-N6). An interrupted training is never continued: it restarts
+        from the beginning under the claim. Reuse of a published checkpoint is not resume.
         """
         self._bind(experiment, dataset, split)
+        if self._numerics is not None:
+            self._numerics.require_clean_process()
         if not isinstance(experiment, ExperimentSpecV2):
             if placement is not None:
                 raise ModelInputContractError("placement applies to identity version 2 only")
+            refuse_legacy_cuda(experiment.training.device, "MIL training")
+            refuse_legacy_mps_mil_training(experiment.training.device)  # F-1
             # The claim is taken before the lookup and held through publication (SPEC-009): a
             # concurrent duplicate fails fast with `ExperimentBusyError` instead of training too.
             with self._checkpoints.claim(experiment.identity):
@@ -419,58 +469,93 @@ class MILTrainingService:
             raise ModelInputContractError(
                 f"placement {device!r} is not a {experiment.training.device} device"
             )
-        refuse_unenforceable(experiment.training.device)  # before the claim or any training
-        observed, where = self._observe(device)
-        if observed != experiment.execution_profile:
-            raise EmbeddingCompatibilityError(
-                f"experiment {experiment.identity} was declared for execution profile "
-                f"{experiment.execution_profile.ref}; {device} has {observed.ref} (differs in "
-                f"{describe_profile_difference(experiment.execution_profile, observed)})"
-            )
-        require_qualified(observed)
+        # Before any observation, claim or training.
+        refuse_unenforceable(experiment.training.device, authorization)
         recorder = self._checkpoints
         if not isinstance(recorder, ProvenanceRecorder):
             raise ExecutionUnsupportedError(
                 "identity version 2 needs a checkpoint store that records provenance",
                 ("store:provenance",),
             )
-        started = _utc()
-        try:
-            with self._checkpoints.claim(experiment.identity):
-                outcome = self._train_claimed(experiment, dataset, split, device)
-        except BaseException as exc:
-            code = exc.code if isinstance(exc, DomainError) else type(exc).__name__
-            try:
-                recorder.record_provenance(
-                    ExecutionProvenance(
-                        "mil-checkpoint",
-                        experiment.identity,
-                        None,
-                        observed.ref,
-                        where,
-                        ProvenanceOutcome.FAILED,
-                        code,
-                        started,
-                        _utc(),
-                    )
+        if experiment.execution_profile.numerics.enforced:
+            if self._numerics is None:
+                raise ExecutionUnsupportedError(
+                    "enforced numerics need a numerical context provider", ("runtime:numerics",)
                 )
-            except Exception as secondary:  # never mask the original failure
-                exc.add_note(f"execution provenance could not be recorded: {secondary}")
+            context: NumericalExecution | None = self._numerics.context(device, STRICT_FP32)
+        else:
+            context = None
+        started = _utc()
+        observed: ExecutionProfile | None = None
+        where: ExecutionPlacement | None = None
+        published: TrainingOutcome | None = None
+        protected = False  # refusals before protected work are typed errors, not records
+        try:
+            with context if context is not None else contextlib.nullcontext():
+                observed, where = self._observe(
+                    device, None if context is None else context.attestation()
+                )
+                if observed != experiment.execution_profile:
+                    raise EmbeddingCompatibilityError(
+                        f"experiment {experiment.identity} was declared for execution profile "
+                        f"{experiment.execution_profile.ref}; {device} has {observed.ref} "
+                        "(differs in "
+                        f"{describe_profile_difference(experiment.execution_profile, observed)})"
+                    )
+                require_qualified(observed, authorization)
+                protected = True  # from here on, failures are recorded as provenance
+                with self._checkpoints.claim(experiment.identity):
+                    published = self._train_claimed(
+                        experiment,
+                        dataset,
+                        split,
+                        device,
+                        True,  # v2: isolated RNG (Q-N4)
+                        None if context is None else context.check,
+                        None if context is None else context.mark_published,
+                    )
+        except BaseException as exc:
+            # After a validated publication, a restore failure or a later violation contaminates
+            # the worker; the published checkpoint stays valid (it was checked first).
+            contaminated = published is not None and isinstance(
+                exc, (NumericalContextRestoreError, NumericalPolicyViolationError)
+            )
+            if protected and observed is not None and where is not None:
+                code = exc.code if isinstance(exc, DomainError) else type(exc).__name__
+                try:
+                    recorder.record_provenance(
+                        ExecutionProvenance(
+                            "mil-checkpoint",
+                            experiment.identity,
+                            None if published is None else published.checkpoint.checkpoint_id,
+                            observed.ref,
+                            where,
+                            ProvenanceOutcome.CONTAMINATED
+                            if contaminated
+                            else ProvenanceOutcome.FAILED,
+                            code,
+                            started,
+                            _utc(),
+                        )
+                    )
+                except Exception as secondary:  # never mask the original failure
+                    exc.add_note(f"execution provenance could not be recorded: {secondary}")
             raise
+        assert published is not None and observed is not None and where is not None
         recorder.record_provenance(
             ExecutionProvenance(
                 "mil-checkpoint",
                 experiment.identity,
-                outcome.checkpoint.checkpoint_id,
+                published.checkpoint.checkpoint_id,
                 observed.ref,
                 where,
-                ProvenanceOutcome.REUSED if outcome.reused else ProvenanceOutcome.TRAINED,
+                ProvenanceOutcome.REUSED if published.reused else ProvenanceOutcome.TRAINED,
                 None,
                 started,
                 _utc(),
             )
         )
-        return replace(outcome, placement=where)
+        return replace(published, placement=where)
 
     def _train_claimed(
         self,
@@ -478,9 +563,14 @@ class MILTrainingService:
         dataset: MILDatasetManifest,
         split: SplitManifest,
         device: str,
+        isolated_rng: bool = False,
+        check: Callable[[], None] | None = None,
+        published: Callable[[], None] | None = None,
     ) -> TrainingOutcome:
         existing = self._checkpoints.find(experiment.identity)
         if existing is not None:
+            if published is not None:
+                published()  # an established artifact: later violations contaminate the worker
             return TrainingOutcome(existing, reused=True, measurements=None)
         started = time.perf_counter()
         cfg = experiment.training
@@ -505,7 +595,15 @@ class MILTrainingService:
             training=cfg,
             class_weights=weights,
             device=device,
+            isolated_rng=isolated_rng,
         )
+        if check is not None:
+            verify = getattr(model, "verify_numerics", None)
+            if verify is None:
+                model.close()
+                raise NumericalPolicyError(f"{STRICT_FP32} needs a model that verifies its dtypes")
+            verify()
+            check()  # before protected work
         parameters = model.parameter_count
         loader = _Loader(guarded, self._batches, dataset.feature_dim)
         stopping = cfg.early_stopping
@@ -533,6 +631,8 @@ class MILTrainingService:
                 records.append(
                     EpochRecord(epoch, total / len(train_ids), val_loss, value, reason, improved)
                 )
+                if check is not None:
+                    check()  # after each epoch
                 if improved and value is not None:
                     best = (epoch, value, model.state())
                     stale = 0
@@ -575,7 +675,11 @@ class MILTrainingService:
                 parameter_count=parameters,
                 limitations=CHECKPOINT_LIMITATIONS,
             )
+        if check is not None:
+            check()  # immediately before publication: nothing compliant after a violation
         self._checkpoints.save(descriptor, state)
+        if published is not None:
+            published()
         return TrainingOutcome(descriptor, reused=False, measurements=loader.measurements(started))
 
     def _class_weights(

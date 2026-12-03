@@ -10,6 +10,19 @@ Determinism contract (CPU):
   bit-identical weights. Across devices or thread counts, results agree only within numerical
   tolerance; device and torch version are bound into the experiment identity.
 
+v2 RNG isolation (SPEC-009 Unit 003, `isolated_rng=True`; v1 behaviour is unchanged, Q-N4):
+* The model owns its CPU **and selected-device** generator states. Initialization and every
+  training step fork exactly those generators (`fork_rng(devices=[i], device_type=...)`), seed
+  or restore the model's own states, and capture them afterwards. External states are restored
+  on success and on exceptions. A failed step does not advance the model's states.
+* Only the CPU generator and the selected device's generator are seeded. `torch.manual_seed`,
+  which reseeds every device, is never called, and unrelated devices are not touched.
+* Torch RNG (initialization, dropout) is the only stochastic source in MIL training: bag
+  subsampling and batch order are SHA-256 ranks, and no Python `random`, NumPy RNG or data
+  loader is involved. Evaluation and prediction run in `eval` mode and draw nothing.
+* RNG state is process-global per device and `fork_rng` is not thread-safe. Protected
+  training therefore runs inside the single-owner numerical context.
+
 Masks: invalid (padded) instances are excluded exactly. Mean pooling multiplies them by zero
 and divides by the valid count. Attention sets their scores to `-inf` before the softmax, so
 their weights are exactly zero.
@@ -145,15 +158,26 @@ class TorchMILModel:
         training: TrainingConfig | None,
         class_weights: tuple[float, ...] | None,
         device: str,
+        isolated_rng: bool = False,
     ) -> None:
         self._spec = spec
         self._loss_kind = loss
         self._device = _device(device)
         self._training = training
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(seed)
-            module = build_module(spec)
-            self._rng = torch.get_rng_state()
+        self._isolated = isolated_rng
+        self._device_rng: torch.Tensor | None = None
+        if isolated_rng:
+            with self._fork():
+                torch.default_generator.manual_seed(seed)
+                self._seed_device(seed)
+                module = build_module(spec)
+                self._rng = torch.get_rng_state()
+                self._device_rng = self._get_device_state()
+        else:  # v1: unchanged (Q-N4)
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(seed)
+                module = build_module(spec)
+                self._rng = torch.get_rng_state()
         self._module: nn.Module | None = module.to(self._device, torch.float32)
         weight: torch.Tensor | None = None
         if class_weights is not None:
@@ -185,6 +209,49 @@ class TorchMILModel:
                 self._optimizer = torch.optim.SGD(
                     params, lr=o.learning_rate, momentum=o.momentum, weight_decay=o.weight_decay
                 )
+
+    # ---------------------------------------------------------------- v2 RNG isolation
+
+    def _fork(self) -> contextlib.AbstractContextManager[None]:
+        d = self._device
+        if d.type == "cuda":
+            index = d.index if d.index is not None else torch.cuda.current_device()
+            return torch.random.fork_rng(devices=[index], device_type="cuda")
+        if d.type == "mps":
+            return torch.random.fork_rng(devices=[0], device_type="mps")
+        return torch.random.fork_rng(devices=[])
+
+    def _seed_device(self, seed: int) -> None:
+        d = self._device
+        if d.type == "cuda":
+            index = d.index if d.index is not None else torch.cuda.current_device()
+            torch.cuda.default_generators[index].manual_seed(seed)
+        elif d.type == "mps":
+            torch.mps.manual_seed(seed)
+
+    def _get_device_state(self) -> torch.Tensor | None:
+        d = self._device
+        if d.type == "cuda":
+            return torch.cuda.get_rng_state(d)
+        if d.type == "mps":
+            return torch.mps.get_rng_state()
+        return None
+
+    def _set_device_state(self, state: torch.Tensor | None) -> None:
+        d = self._device
+        if state is None:
+            return
+        if d.type == "cuda":
+            torch.cuda.set_rng_state(state, d)
+        elif d.type == "mps":
+            torch.mps.set_rng_state(state)
+
+    def verify_numerics(self) -> None:
+        """Strict FP32 (SPEC-009 Unit 003): float parameters and buffers are float32 on the
+        model's device; integer and boolean tensors are allowed."""
+        from plugins.models.numerics import verify_module
+
+        verify_module(self.module, self._device)
 
     @property
     def spec(self) -> MILModelSpec:
@@ -229,15 +296,26 @@ class TorchMILModel:
     def _output(
         self, logits: torch.Tensor, weights: torch.Tensor | None, batch: MILBatch
     ) -> MILOutput:
-        rows = logits.detach().to("cpu", torch.float64).numpy()
+        rows = self._to_host_f64(logits)
         attention = None
         if weights is not None:
-            w = weights.detach().to("cpu", torch.float64).numpy()
+            w = self._to_host_f64(weights)
             attention = tuple(
                 tuple(float(v) for v in w[b, : s.selected_count])
                 for b, s in enumerate(batch.selections)
             )
         return MILOutput(tuple(tuple(float(v) for v in r) for r in rows), attention)
+
+    def _to_host_f64(self, t: torch.Tensor) -> Any:
+        """Host float64 copy. v2 moves to the CPU first, then casts.
+
+        On torch 2.14 MPS, the combined `.to("cpu", torch.float64)` returns an unwritten buffer
+        (MPS has no float64): zeros, or NaN when deterministic algorithms fill uninitialized
+        memory. v1 keeps the combined call unchanged (Q-N4; SPEC-009 Unit 003 report finding
+        F-1)."""
+        if self._isolated:
+            return t.detach().to("cpu").to(torch.float64).numpy()
+        return t.detach().to("cpu", torch.float64).numpy()
 
     def train_batch(self, batch: MILBatch) -> float:
         if self._optimizer is None or self._training is None:
@@ -245,6 +323,8 @@ class TorchMILModel:
         module = self.module
         x, m = self._tensors(batch)
         target = self._targets(batch)
+        if self._isolated:
+            return self._train_batch_isolated(module, x, m, target)
         with torch.random.fork_rng(devices=[]), _deterministic():
             torch.set_rng_state(self._rng)
             module.train()
@@ -259,6 +339,31 @@ class TorchMILModel:
             self._optimizer.step()
             self._rng = torch.get_rng_state()
         return float(loss.detach().item())
+
+    def _train_batch_isolated(
+        self, module: nn.Module, x: torch.Tensor, m: torch.Tensor, target: torch.Tensor
+    ) -> float:
+        assert self._optimizer is not None and self._training is not None
+        from plugins.models.numerics import deterministic_operations
+
+        with self._fork(), _deterministic(), deterministic_operations():
+            torch.set_rng_state(self._rng)
+            self._set_device_state(self._device_rng)
+            module.train()
+            logits, _ = module(x, m)
+            loss = self._criterion(logits, target)
+            if not bool(torch.isfinite(loss)):
+                raise ModelInferenceError("training produced a non-finite loss")
+            self._optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            if self._training.gradient_clip_norm is not None:
+                nn.utils.clip_grad_norm_(module.parameters(), self._training.gradient_clip_norm)
+            self._optimizer.step()
+            value = float(loss.detach().item())
+            # Advance the model's states only once the step has succeeded.
+            self._rng = torch.get_rng_state()
+            self._device_rng = self._get_device_state()
+        return value
 
     def evaluate_batch(self, batch: MILBatch) -> tuple[float, MILOutput]:
         module = self.module

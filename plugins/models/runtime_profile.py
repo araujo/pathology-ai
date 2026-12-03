@@ -35,11 +35,15 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from domain.errors import NumericalPolicyError
 from domain.execution import (
+    EXECUTION_PROFILE_SCHEMA,
+    EXECUTION_PROFILE_SCHEMA_V2,
     NUMERICS_UNENFORCED,
     UNKNOWN,
     ExecutionPlacement,
     ExecutionProfile,
+    NumericsAttestation,
     NumericsProfile,
     NumericsStatus,
     ProfileSource,
@@ -210,9 +214,21 @@ class RuntimeProfileObserver:
     """Observes the device a run will use. See the module docstring for every source."""
 
     def observe(
-        self, device: str, frameworks: tuple[str, ...]
+        self,
+        device: str,
+        frameworks: tuple[str, ...],
+        attestation: NumericsAttestation | None = None,
     ) -> tuple[ExecutionProfile, ExecutionPlacement]:
+        """Observed numerics (`execution-profile/1`), or, with a current attestation from the
+        active numerical context, its enforced numerics (`execution-profile/2`)."""
         kind, index = parse_device(device)
+        if attestation is not None:
+            from plugins.models.numerics import is_current
+
+            if attestation.device != device or not is_current(attestation):
+                raise NumericalPolicyError(
+                    "the numerical attestation is stale, inactive or for another device"
+                )
         names = sorted({"numpy", *frameworks})
         torch: Any | None = None
         if "torch" in names:
@@ -269,7 +285,10 @@ class RuntimeProfileObserver:
             cudnn=cudnn,
             cublas=cublas,
             nvidia_driver=driver,
-            numerics=_numerics(torch, cuda),
+            numerics=_numerics(torch, cuda) if attestation is None else attestation.numerics,
+            schema_version=EXECUTION_PROFILE_SCHEMA
+            if attestation is None
+            else EXECUTION_PROFILE_SCHEMA_V2,
         )
         placement = ExecutionPlacement(
             device=device,

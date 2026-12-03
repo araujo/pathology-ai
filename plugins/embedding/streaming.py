@@ -16,7 +16,7 @@ without reading their pixels.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -145,7 +145,10 @@ def encode_into_store(
     budget: BatchBudget,
     policy: BatchPolicy,
     skip: frozenset[int],
+    before_commit: Callable[[], None] | None = None,
 ) -> LoopCounters:
+    """`before_commit` runs immediately before every chunk commit; if it raises (for example a
+    numerical-policy violation, SPEC-009 Unit 003), the chunk is not committed."""
     lay = header.layout
     if lay.chunk_rows != budget.batch_patches:
         raise EmbeddingBudgetError("store chunks must equal the planned batch size")
@@ -180,6 +183,8 @@ def encode_into_store(
         )
         rows = validate_output(encoder.encode_batch(buffer[:n], context), n, encoder, budget)
         store.write_chunk(index, rows)
+        if before_commit is not None:
+            before_commit()
         store.commit_chunk(index)
         del rows
         encoded += n

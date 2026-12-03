@@ -47,6 +47,10 @@ from domain.task import TaskType
 from infrastructure.config import ConfigurationError
 
 CONFIG_SCHEMA = "pathology-ai.mil-experiment-config/1"
+# SPEC-009 Unit 003 (I-9): v2 experiments with the enforced numerical policy. /1 is unchanged.
+CONFIG_SCHEMA_V2 = "pathology-ai.mil-experiment-config/2"
+V2_NUMERICS = "strict-fp32@1"
+V2_DEVICES = ("cpu", "mps")  # CUDA is not authorized for v2 configurations (I-6)
 LABEL_COLUMNS = (
     "slide_id",
     "store_id",
@@ -82,6 +86,8 @@ class MILExperimentConfig:
     architecture: str
     hyperparameters: tuple[tuple[str, ConfigValue], ...]
     training: TrainingConfig
+    identity_version: int = 1
+    numerics: str | None = None
 
 
 def _keys(
@@ -186,9 +192,22 @@ def load_experiment_config(path: Path) -> MILExperimentConfig:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigurationError(f"{path.name} cannot be read: {exc}") from None
-    d = _keys(doc, path.name, {"schema", "name", "task", "dataset", "split", "model", "training"})
-    if d["schema"] != CONFIG_SCHEMA:
-        raise ConfigurationError(f"{path.name}: schema must be {CONFIG_SCHEMA}")
+    schema = doc.get("schema") if isinstance(doc, Mapping) else None
+    required = {"schema", "name", "task", "dataset", "split", "model", "training"}
+    d = _keys(doc, path.name, required | ({"identity"} if schema == CONFIG_SCHEMA_V2 else set()))
+    if d["schema"] not in (CONFIG_SCHEMA, CONFIG_SCHEMA_V2):
+        raise ConfigurationError(
+            f"{path.name}: schema must be {CONFIG_SCHEMA} or {CONFIG_SCHEMA_V2}"
+        )
+    identity_version, numerics = 1, None
+    if d["schema"] == CONFIG_SCHEMA_V2:
+        ident = _keys(d["identity"], "identity", {"version", "numerics"})
+        identity_version = _int(ident["version"], "identity.version")
+        numerics = _str(ident["numerics"], "identity.numerics")
+        if identity_version != 2 or numerics != V2_NUMERICS:
+            raise ConfigurationError(
+                f"{CONFIG_SCHEMA_V2} declares identity.version 2 and numerics {V2_NUMERICS}"
+            )
     t = _keys(d["task"], "task", {"id", "version", "type", "classes"}, {"positive_class"})
     classes = t["classes"]
     if not isinstance(classes, list) or not all(isinstance(c, str) for c in classes):
@@ -239,6 +258,20 @@ def load_experiment_config(path: Path) -> MILExperimentConfig:
     ):
         raise ConfigurationError("model.hyperparameters must map names to scalars")
     accepted = ds.get("accepted_compatibility_key")
+    policy_ref = _str(ds["compatibility_policy"], "dataset.compatibility_policy")
+    if identity_version == 2:
+        if policy_ref != "exact@2":
+            raise ConfigurationError(
+                f"{CONFIG_SCHEMA_V2} needs dataset.compatibility_policy exact@2"
+            )
+        device = d["training"].get("device", "cpu") if isinstance(d["training"], Mapping) else None
+        if device not in V2_DEVICES:
+            raise ConfigurationError(
+                f"{CONFIG_SCHEMA_V2}: training.device must be one of {', '.join(V2_DEVICES)} "
+                f"(a device kind; CUDA is not authorized, SPEC-009 I-6), got {device!r}"
+            )
+    elif policy_ref == "exact@2":
+        raise ConfigurationError(f"exact@2 datasets need {CONFIG_SCHEMA_V2}")
     return MILExperimentConfig(
         name=_str(d["name"], "name"),
         task=task,
@@ -257,6 +290,8 @@ def load_experiment_config(path: Path) -> MILExperimentConfig:
         architecture=_str(m["architecture"], "model.architecture"),
         hyperparameters=tuple(sorted(hp.items())),
         training=_training(d["training"]),
+        identity_version=identity_version,
+        numerics=numerics,
     )
 
 

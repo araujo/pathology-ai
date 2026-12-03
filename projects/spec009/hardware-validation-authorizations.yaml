@@ -1,0 +1,15 @@
+# SPEC-009 Q-N1: the reviewed registry of ENGINEERING hardware-validation authorizations for CUDA
+# under identity version 2 (Unit 005). Entries are added only by an approved architecture decision
+# and committed with it; there is no environment variable or flag that bypasses this file.
+# An entry never authorizes production scientific execution: that stays prohibited until
+# G9-GPU-VALIDATION is approved and a separate scientific execution is authorized.
+#
+# Entry format:
+#   - id: hwval-YYYYMMDD-<slug>
+#     purpose: engineering-hardware-validation
+#     device_kinds: [cuda]
+#     approved_by: <architecture reviewer>
+#     approved_on: YYYY-MM-DD
+#     reference: <decision record, e.g. SPEC-009 Unit 005 authorization>
+schema: pathology-ai.hardware-validation-authorizations/1
+authorizations: []

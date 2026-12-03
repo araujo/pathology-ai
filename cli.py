@@ -32,7 +32,7 @@ from domain.hashing import canonical_json, to_canonical
 from domain.ids import ImageId, PipelineId, Version
 from domain.metrics import ClassificationReport
 from domain.mil import MILDatasetManifest, Partition, SplitManifest
-from domain.mil_training import ExperimentSpec, PredictionManifest
+from domain.mil_training import ExperimentSpec, ExperimentSpecV2, PredictionManifest
 from domain.modality import KNOWN_MODALITIES
 from domain.pipeline import ConfigValue, PipelineRef, ResourceBudget
 from domain.reading import RegionReadRequest
@@ -521,6 +521,22 @@ def _training_summary(outcome: TrainingOutcome) -> dict[str, object]:
         "measurements": None
         if outcome.measurements is None
         else to_canonical(outcome.measurements),
+    } | _v2_summary(outcome)
+
+
+def _v2_summary(outcome: TrainingOutcome) -> dict[str, object]:
+    """v2 only (SPEC-009): execution profile, numerics status and placement (provenance)."""
+    exp = outcome.checkpoint.experiment
+    if isinstance(exp, ExperimentSpec):
+        return {}
+    p = exp.execution_profile
+    return {
+        "execution_profile": {
+            "ref": p.ref,
+            "schema": p.schema_version,
+            "numerics": {"policy": p.numerics.policy, "status": p.numerics.status.value},
+        },
+        "placement": None if outcome.placement is None else to_canonical(outcome.placement),
     }
 
 
@@ -660,7 +676,7 @@ def _mil_experiment(
     cfg: MILExperimentConfig,
     dataset: MILDatasetManifest,
     split: SplitManifest,
-) -> ExperimentSpec:
+) -> ExperimentSpec | ExperimentSpecV2:
     return services.training.experiment(
         name=cfg.name,
         dataset=dataset,
@@ -669,6 +685,8 @@ def _mil_experiment(
         hyperparameters=cfg.hyperparameters,
         training=cfg.training,
         accepted_key=cfg.accepted_key,
+        identity_version=cfg.identity_version,
+        numerics=cfg.numerics,
     )
 
 

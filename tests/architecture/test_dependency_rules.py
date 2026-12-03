@@ -276,12 +276,14 @@ def test_model_runtime_is_imported_lazily() -> None:
                 eager = name.split(".")[0] in {"torch", "timm"} or name.startswith(
                     (
                         "plugins.models.torch_runtime",
+                        "plugins.models.numerics",
                         "plugins.models.fixture_net",
                         "plugins.mil.torch_models",
                     )
                 )
                 allowed = _relative(path) in {
                     "plugins/models/torch_runtime.py",
+                    "plugins/models/numerics.py",
                     "plugins/models/fixture_net.py",
                     "plugins/mil/torch_models.py",
                 }

@@ -115,6 +115,44 @@ The legacy `allow_tf32` setters are never used.
 - CUDA v2 execution stays prohibited until the enforcement contract is implemented and hardware validation is authorized (I-6).
 - Equivalent profiles do not establish bitwise numerical equivalence (I-8).
 
+### D10 — Unit 003 review decisions (2026-12-01)
+
+| # | Decision (architecture review, 2026-12-01) | Implemented as |
+|---|---|---|
+| Q-N1 | Controlled CUDA v2 path for **engineering hardware validation** (Unit 005), distinct from **production scientific execution** (prohibited until G9-GPU-VALIDATION and a scientific authorization). No unrestricted bypass flag | `HardwareValidationAuthorization` (purpose `engineering-hardware-validation`), loaded only from the reviewed registry `projects/spec009/hardware-validation-authorizations.yaml` (empty). It is passed explicitly (pipeline extra, `train(authorization=…)`), and the artifacts it produces carry an engineering-validation limitation |
+| Q-N2 | `execution-profile/2` approved; `/1` preserved; observed never rewritten into enforced; enforced ≠ observed identity | `/2` holds enforced `strict-fp32@1` torch numerics only; `/1` unchanged, with digests domain-tagged by schema; golden-tested distinct identities |
+| Q-N3 | CUDA SDPA math backend; effective backend bound to the profile; no silent fallback | Flash, mem-efficient and cuDNN SDPA disabled, math enabled, on every device kind; the four flags are bound in the profile and guarded by every check |
+| Q-N4 | v1 MIL RNG preserved; v2-only isolation | `isolated_rng` on v2 only; v1 MPS defect characterized by tests |
+| Q-N5 | Declarative v2 in Unit 003 | `pipelines/wsi-patch-embedding-uni.v2.yaml`; `mil-experiment-config/2`; load-time validation; engineering examples in `projects/examples/spec009/` |
+| Q-N6 | Fail-closed refusal of **new** v1 CUDA extraction and training; v1 reading and verification preserved | `LegacyExecutionRefusedError` (a `DeviceUnavailableError`) before the encoder is created or training starts |
+| Q-N7 | No placement in identity; four cases distinguished; cross-device continuation of a partial store unauthorized until Unit 005 validates it; initial policy requires verified bitwise equivalence | `same-physical-device@1`, enforced from operational provenance (never identity). Strict sessions write a `started` record that survives SIGKILL. MIL has no training-state resume; checkpoint reuse is reuse |
+| Q-N8 | Measurement-based performance, no thresholds | H8 defined: throughput, peak accelerator and host memory, strict, deterministic and SDPA overheads |
+| Q-N9 | Check points accepted; checks before work, after computation, before publication; Unit 004 enforces one workload per process | `check()` before work, before every chunk commit, after every MIL epoch, immediately before `finalize` / `save`; limits stated in §3.3 |
+
+**Lifecycle ordering.**
+- A publication (finalize or save) happens only after a passing check, and before the context is released.
+- If restoring the settings fails after a publication, the artifact stays valid (its execution was verified), but the process is contaminated: provenance records `outcome = contaminated`, and no further workload runs in that process, v1 included.
+
+### D11 — G9-NUMERICS conditions and publication lifecycle (2026-12-03)
+
+| # | Condition (G9-NUMERICS, 2026-12-03) |
+|---|---|
+| N-1 | H1–H8 become executable hardware tests and run on NVIDIA in Unit 005 |
+| N-2 | Real UNI strict-numerics execution remains unverified |
+| N-3 | Enforced profiles attest runtime settings, not hardware-level numerical equivalence |
+| N-4 | The default `identity_version` remains 1 |
+| N-5 | v2 remains engineering-only |
+| N-6 | Production CUDA remains prohibited |
+| N-7 | Cross-device continuation remains prohibited until explicitly validated and approved |
+| N-8 | Interrupted MIL training restarts from the beginning |
+| N-9 | Checkpoint reuse is not training resume |
+| N-10 | Unit 004 enforces one active workload per worker process |
+| N-11 | Contaminated workers are terminated |
+| N-12 | CUDA environment variables are supplied before worker launch |
+
+- A violation detected before publication fails the run and leaves the process clean.
+- A violation found at release after a validated publication, or a restore failure, contaminates the worker. The published artifact stays valid, and the outcome is recorded as `contaminated`.
+
 ### D9 — CUDA remains unverified until it has been tested
 
 Until G9-GPU-VALIDATION is approved:

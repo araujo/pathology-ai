@@ -1,0 +1,39 @@
+{
+ "identities": {
+  "cpu": {
+   "experiment_enforced": "pai-milexp-1bdada33006b4b65185714b0027f9c6f",
+   "experiment_observed": "pai-milexp-498d9a2f423158a6b1f37d39771872ce",
+   "store_id_enforced": "pai-emb-c475fda2bb6d648a0f5ae45dc80232a3",
+   "store_id_observed": "pai-emb-b5177fa1650cc247bf5c1af2fe07bdde"
+  },
+  "cuda": {
+   "experiment_enforced": "pai-milexp-8c20034650bb324178f9d59a0e96faf7",
+   "experiment_observed": "pai-milexp-26ff2ac4afd5fc504fd20c09b76a7108",
+   "store_id_enforced": "pai-emb-fbca4a4ae1e6e44e142ab2dfc652957a",
+   "store_id_observed": "pai-emb-f269f74a32452ba4a56e4edbb17f2a25"
+  },
+  "mps": {
+   "experiment_enforced": "pai-milexp-ca3743ee3e2509733cabd0dd00fc8ccb",
+   "experiment_observed": "pai-milexp-3fb9b1429c64086fbba6fbc0c1442e61",
+   "store_id_enforced": "pai-emb-d09af79157bf6bd68f1149e027b877fc",
+   "store_id_observed": "pai-emb-dfd2d80d282e98d79ec51266f83417d5"
+  }
+ },
+ "profiles": {
+  "cpu": {
+   "canonical": "{\"accelerator_model\":\"Synthetic CPU 9000\",\"blas\":[[\"numpy\",\"openblas\"],[\"torch\",\"mkl\"]],\"compute_capability\":null,\"cublas\":null,\"cuda_runtime\":null,\"cudnn\":null,\"device_kind\":\"cpu\",\"frameworks\":[[\"numpy\",\"2.5.4\"],[\"torch\",\"2.14.1\"]],\"isa\":\"x86_64\",\"isa_features\":[[\"numpy.simd_baseline\",\"SSE,SSE2\"],[\"numpy.simd_dispatch\",\"AVX2,AVX512F\"],[\"torch.cpu_capability\",\"AVX2\"]],\"numerics\":{\"policy\":\"strict-fp32@1\",\"settings\":[[\"autocast_cpu\",\"false\"],[\"autocast_device\",\"false\"],[\"cuda_matmul_fp32_precision\",\"ieee\"],[\"cudnn_conv_fp32_precision\",\"ieee\"],[\"cudnn_fp32_precision\",\"ieee\"],[\"cudnn_rnn_fp32_precision\",\"ieee\"],[\"deterministic_algorithms\",\"true\"],[\"deterministic_warn_only\",\"false\"],[\"float32_matmul_precision\",\"highest\"],[\"fp32_precision_global\",\"false\"],[\"mkldnn_conv_fp32_precision\",\"ieee\"],[\"mkldnn_fp32_precision\",\"ieee\"],[\"mkldnn_matmul_fp32_precision\",\"ieee\"],[\"mkldnn_rnn_fp32_precision\",\"ieee\"],[\"sdpa_cudnn\",\"false\"],[\"sdpa_flash\",\"false\"],[\"sdpa_math\",\"true\"],[\"sdpa_mem_efficient\",\"false\"]],\"status\":\"enforced\"},\"nvidia_driver\":null,\"os_family\":\"linux\",\"os_version\":null,\"schema_version\":\"pathology-ai.execution-profile/2\",\"source\":\"synthetic-test\",\"thread_config\":[[\"env.OMP_NUM_THREADS\",\"unset\"],[\"torch.num_interop_threads\",\"8\"],[\"torch.num_threads\",\"8\"]]}",
+   "digest": "1aa44d04eaf577b880f0063327c3a2d08d20dbc0883391da4634eea4f8646a4c",
+   "ref": "pai-execprof-1aa44d04eaf577b880f0063327c3a2d0"
+  },
+  "cuda": {
+   "canonical": "{\"accelerator_model\":\"NVIDIA A100-SXM4-80GB\",\"blas\":[],\"compute_capability\":\"8.0\",\"cublas\":\"12.4.5\",\"cuda_runtime\":\"12.4\",\"cudnn\":\"90100\",\"device_kind\":\"cuda\",\"frameworks\":[[\"numpy\",\"2.5.4\"],[\"torch\",\"2.14.1\"]],\"isa\":\"x86_64\",\"isa_features\":[[\"numpy.simd_baseline\",\"SSE,SSE2\"],[\"numpy.simd_dispatch\",\"AVX2,AVX512F\"],[\"torch.cpu_capability\",\"AVX2\"]],\"numerics\":{\"policy\":\"strict-fp32@1\",\"settings\":[[\"autocast_cpu\",\"false\"],[\"autocast_device\",\"false\"],[\"cublas_workspace_config\",\":4096:8\"],[\"cuda_matmul_fp32_precision\",\"ieee\"],[\"cudnn_benchmark\",\"false\"],[\"cudnn_conv_fp32_precision\",\"ieee\"],[\"cudnn_deterministic\",\"true\"],[\"cudnn_fp32_precision\",\"ieee\"],[\"cudnn_rnn_fp32_precision\",\"ieee\"],[\"deterministic_algorithms\",\"true\"],[\"deterministic_warn_only\",\"false\"],[\"float32_matmul_precision\",\"highest\"],[\"fp32_precision_global\",\"false\"],[\"mkldnn_conv_fp32_precision\",\"ieee\"],[\"mkldnn_fp32_precision\",\"ieee\"],[\"mkldnn_matmul_fp32_precision\",\"ieee\"],[\"mkldnn_rnn_fp32_precision\",\"ieee\"],[\"sdpa_cudnn\",\"false\"],[\"sdpa_flash\",\"false\"],[\"sdpa_math\",\"true\"],[\"sdpa_mem_efficient\",\"false\"]],\"status\":\"enforced\"},\"nvidia_driver\":\"550.54.15\",\"os_family\":\"linux\",\"os_version\":null,\"schema_version\":\"pathology-ai.execution-profile/2\",\"source\":\"synthetic-test\",\"thread_config\":[]}",
+   "digest": "a176e781dea484bac9d61a759b8dc4889f3c0583c706d6100de4abe2831db13a",
+   "ref": "pai-execprof-a176e781dea484bac9d61a759b8dc488"
+  },
+  "mps": {
+   "canonical": "{\"accelerator_model\":\"Apple M4 Pro\",\"blas\":[],\"compute_capability\":null,\"cublas\":null,\"cuda_runtime\":null,\"cudnn\":null,\"device_kind\":\"mps\",\"frameworks\":[[\"numpy\",\"2.5.4\"],[\"torch\",\"2.14.1\"]],\"isa\":\"arm64\",\"isa_features\":[[\"numpy.simd_baseline\",\"SSE,SSE2\"],[\"numpy.simd_dispatch\",\"AVX2,AVX512F\"],[\"torch.cpu_capability\",\"AVX2\"]],\"numerics\":{\"policy\":\"strict-fp32@1\",\"settings\":[[\"autocast_cpu\",\"false\"],[\"autocast_device\",\"false\"],[\"cuda_matmul_fp32_precision\",\"ieee\"],[\"cudnn_conv_fp32_precision\",\"ieee\"],[\"cudnn_fp32_precision\",\"ieee\"],[\"cudnn_rnn_fp32_precision\",\"ieee\"],[\"deterministic_algorithms\",\"true\"],[\"deterministic_warn_only\",\"false\"],[\"float32_matmul_precision\",\"highest\"],[\"fp32_precision_global\",\"false\"],[\"mkldnn_conv_fp32_precision\",\"ieee\"],[\"mkldnn_fp32_precision\",\"ieee\"],[\"mkldnn_matmul_fp32_precision\",\"ieee\"],[\"mkldnn_rnn_fp32_precision\",\"ieee\"],[\"sdpa_cudnn\",\"false\"],[\"sdpa_flash\",\"false\"],[\"sdpa_math\",\"true\"],[\"sdpa_mem_efficient\",\"false\"]],\"status\":\"enforced\"},\"nvidia_driver\":null,\"os_family\":\"darwin\",\"os_version\":\"27.2.1 (26B131)\",\"schema_version\":\"pathology-ai.execution-profile/2\",\"source\":\"synthetic-test\",\"thread_config\":[]}",
+   "digest": "91ac536ff942a9457954b2d7d9b6d12d6e5a9dd734118b25eae4da46818631f4",
+   "ref": "pai-execprof-91ac536ff942a9457954b2d7d9b6d12d"
+  }
+ }
+}
