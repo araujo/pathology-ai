@@ -22,6 +22,7 @@ from typing import Any
 
 import yaml
 
+from application.mil_dataset import MILDatasetService
 from domain.ids import DatasetId, TaskId, Version
 from domain.mil import (
     EXTERNAL_STRATEGY,
@@ -29,10 +30,12 @@ from domain.mil import (
     BagPolicy,
     CompatibilityPolicy,
     LabelStatus,
+    MILDatasetManifest,
     MILTask,
     Partition,
     SlideLabel,
     SplitFractions,
+    SplitManifest,
     compatibility_policy,
 )
 from domain.mil_training import (
@@ -186,11 +189,14 @@ def _training(doc: Any) -> TrainingConfig:
     )
 
 
-def load_experiment_config(path: Path) -> MILExperimentConfig:
+def load_experiment_config(path: Path, *, source_bytes: bytes | None = None) -> MILExperimentConfig:
+    """Parse `path`, or `source_bytes` read from it earlier (verified bytes; SPEC-009 Unit 004
+    O-C1). Relative references resolve against `path`'s directory either way."""
     path = Path(path)
     try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+        text = path.read_text(encoding="utf-8") if source_bytes is None else source_bytes.decode()
+        doc = yaml.safe_load(text)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ConfigurationError(f"{path.name} cannot be read: {exc}") from None
     schema = doc.get("schema") if isinstance(doc, Mapping) else None
     required = {"schema", "name", "task", "dataset", "split", "model", "training"}
@@ -375,3 +381,28 @@ def write_labels(path: Path, rows: list[dict[str, str]]) -> None:
         writer.writeheader()
         for row in rows:
             writer.writerow({k: row.get(k, "") for k in LABEL_COLUMNS})
+
+
+def build_dataset(datasets: MILDatasetService, cfg: MILExperimentConfig) -> MILDatasetManifest:
+    """The dataset a configuration declares: its label table over the configured stores."""
+    labels, stores = load_labels(cfg.labels, cfg.task, cfg.label_source, cfg.label_source_version)
+    return datasets.build(
+        dataset_id=cfg.dataset_id,
+        version=cfg.dataset_version,
+        task=cfg.task,
+        policy=cfg.policy,
+        labels=labels,
+        stores=stores,
+        accepted_key=cfg.accepted_key,
+    )
+
+
+def build_split(
+    datasets: MILDatasetService, cfg: MILExperimentConfig, dataset: MILDatasetManifest
+) -> SplitManifest:
+    """The configured split: imported from the split table, or generated from the seed."""
+    s = cfg.split
+    if s.file is not None:
+        return datasets.import_split(dataset, load_split_table(s.file))
+    assert s.fractions is not None and s.seed is not None
+    return datasets.split(dataset, s.fractions, s.seed)

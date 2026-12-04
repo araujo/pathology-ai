@@ -1,0 +1,6 @@
+# round A (superseded): final-stress — 2026-12-03, before widening the O-C2 test margins; host paths redacted
+E           AssertionError: assert (None == <Signals.SIGKILL: 9>)
+E            +  where None = AttemptRow(attempt_id='b36d2a72c5f6-041b0107', job_id='pai-job-b36d2a72c5f649957376cc28b2fbd8b9', number=1, slot='cpu-...STAVO.ARAUJO', 'physical_device': 'cpu@GUSTAVO.ARAUJO', 'pid': 72095}, 'updated': 1796327517.035119}, progress_lines=5).signal
+E            +  and   <Signals.SIGKILL: 9> = signal.SIGKILL
+1 failed, 228 passed, 1171 deselected in 919.31s (0:15:19)
+exit=1

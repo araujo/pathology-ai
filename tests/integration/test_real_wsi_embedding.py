@@ -20,7 +20,7 @@ import pytest
 from application.embedding_service import WSI_EMBEDDING_TASK, EmbeddingOutcome
 from application.runner import ExecutionRequest
 from bootstrap import Platform, build_platform
-from domain.embedding import StoreState
+from domain.embedding import EmbeddingManifest, StoreState
 from domain.errors import CorruptImageError
 from domain.reading import ImageDescription, PixelRegion, RegionReadRequest
 from infrastructure.embedding_store import COORDS, NumpyEmbeddingStoreProvider
@@ -99,6 +99,7 @@ def _assert_rows_match_reader(path: Path, outcome: EmbeddingOutcome, out: Path) 
             )
             assert region.level0 == r.level0
             x = apply_chain(m.transforms, np.asarray(region.pixels))[None]
+            assert isinstance(m, EmbeddingManifest)  # identity version 1
             ctx = EncodeContext(0, r.row, (r.patch_id,), m.precision, m.device)
             assert np.array_equal(encoder.encode_batch(x, ctx)[0], rows[r.row])
             assert tuple(coords[r.row]) == (r.level0.x, r.level0.y, r.level0.width, r.level0.height)

@@ -464,14 +464,58 @@ def physical_device(placement: ExecutionPlacement) -> str:
     return f"{kind}@{placement.hostname}"
 
 
+# Outcomes that only a session which ran protected work can record.
+_AUTHORING_OUTCOMES = frozenset(
+    {
+        ProvenanceOutcome.CREATED,
+        ProvenanceOutcome.RESUMED,
+        ProvenanceOutcome.REUSED,
+        ProvenanceOutcome.TRAINED,
+        ProvenanceOutcome.CONTAMINATED,
+    }
+)
+
+
+def authoring_records(
+    prior: tuple[ExecutionProvenance, ...],
+) -> tuple[ExecutionProvenance, ...]:
+    """The records that may have written the artifact.
+
+    A session refused for cross-device continuation wrote nothing: neither its refusal nor the
+    STARTED record it wrote before the check is evidence of authorship (finding F-2, Unit 004).
+    A session is its start time and placement (host, pid, worker id, device), so a refusal can
+    exclude only its own session's records, never another session's.
+
+    If a refused session's key also carries an outcome that only protected work records
+    (created, resumed, reused, trained, contaminated), the provenance is ambiguous: a session
+    collision or tampered records. That fails closed instead of guessing (review O-C6).
+    """
+    refused = {
+        (r.started_at, r.placement)
+        for r in prior
+        if r.error_code == CrossDeviceContinuationError.code
+    }
+    ambiguous = [
+        r
+        for r in prior
+        if (r.started_at, r.placement) in refused and r.outcome in _AUTHORING_OUTCOMES
+    ]
+    if ambiguous:
+        raise CrossDeviceContinuationError(
+            f"{CONTINUATION_POLICY}: ambiguous provenance: a session refused for cross-device "
+            f"continuation also records {sorted({r.outcome.value for r in ambiguous})}; "
+            "continuation cannot be verified"
+        )
+    return tuple(r for r in prior if (r.started_at, r.placement) not in refused)
+
+
 def require_same_device_continuation(
     prior: tuple[ExecutionProvenance, ...], current: ExecutionPlacement
 ) -> None:
     """`same-physical-device@1` (Q-N7): a partially written artifact may be continued only on
     the physical device that wrote it. Operational provenance enforces this; the scientific
     identity never binds placement. Unknown or mixed prior devices fail closed."""
-    # A refused continuation attempt wrote nothing: it is a record, not evidence of authorship.
-    writers = [r for r in prior if r.error_code != CrossDeviceContinuationError.code]
+    writers = authoring_records(prior)
     devices = {physical_device(r.placement) for r in writers}
     here = physical_device(current)
     if not writers:

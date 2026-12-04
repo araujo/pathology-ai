@@ -440,30 +440,17 @@ def _mil_synthetic(args: argparse.Namespace) -> dict[str, object]:
 
 
 def _mil_dataset(services: MILServices, cfg: MILExperimentConfig) -> MILDatasetManifest:
-    from infrastructure.mil_config import load_labels
+    from bootstrap import mil_dataset
 
-    labels, stores = load_labels(cfg.labels, cfg.task, cfg.label_source, cfg.label_source_version)
-    return services.datasets.build(
-        dataset_id=cfg.dataset_id,
-        version=cfg.dataset_version,
-        task=cfg.task,
-        policy=cfg.policy,
-        labels=labels,
-        stores=stores,
-        accepted_key=cfg.accepted_key,
-    )
+    return mil_dataset(services, cfg)
 
 
 def _mil_split(
     services: MILServices, cfg: MILExperimentConfig, dataset: MILDatasetManifest
 ) -> SplitManifest:
-    from infrastructure.mil_config import load_split_table
+    from bootstrap import mil_split
 
-    s = cfg.split
-    if s.file is not None:
-        return services.datasets.import_split(dataset, load_split_table(s.file))
-    assert s.fractions is not None and s.seed is not None
-    return services.datasets.split(dataset, s.fractions, s.seed)
+    return mil_split(services, cfg, dataset)
 
 
 def _report_json(report: ClassificationReport) -> object:
@@ -896,6 +883,402 @@ def _pilot_command(args: argparse.Namespace, manifest: CohortManifest) -> dict[s
     if args.out is not None:
         summary["written"] = str(write_pilot(args.out, selection))
     return summary
+
+
+# --------------------------------------------------------------- orchestration (SPEC-009 Unit 004)
+
+_UNITS = {"": 1, "B": 1, "KIB": 2**10, "MIB": 2**20, "GIB": 2**30, "TIB": 2**40}
+
+
+def _bytes(text: str) -> int:
+    t = text.strip().upper()
+    number = t.rstrip("KMGTIB")
+    unit = t[len(number) :]
+    if unit not in _UNITS or not number:
+        raise argparse.ArgumentTypeError(f"invalid size {text!r} (e.g. 512MiB, 50GiB)")
+    return int(float(number) * _UNITS[unit])
+
+
+def _orchestrate_submit(args: argparse.Namespace) -> dict[str, object]:
+    import csv
+
+    from bootstrap import resolve_definitions_root
+    from domain.errors import JobSpecError
+    from domain.execution import STRICT_FP32
+    from domain.orchestration import (
+        ComputeRequest,
+        DeviceClass,
+        ExtractionWork,
+        JobKind,
+        JobSpec,
+        MILWork,
+        Operational,
+        ResourceRequest,
+        RetryPolicy,
+        estimate_extraction_bytes,
+        parse_slide_rows,
+        pipeline_digest,
+    )
+    from infrastructure.ledger import open_reader
+    from plugins.embedding.operations import EMBED_PATCHES
+
+    retry = RetryPolicy(max_crash_retries=args.max_retries)
+    compute = ComputeRequest(DeviceClass(args.device), accelerator_model=args.accelerator_model)
+    common = {"authorization": args.authorization, "generation": args.generation}
+    jobs: list[JobSpec] = []
+    batch_doc: dict[str, object] | None = None
+    if args.slides is not None:
+        if args.pipeline is None or args.output is None:
+            raise JobSpecError("--slides needs --pipeline and --output")
+        pid, _, version = str(args.pipeline).partition("@")
+        platform = build_platform(args.root)
+        pipeline = platform.pipelines.get(PipelineRef(PipelineId(pid), Version(version)))
+        embed = [st for st in pipeline.stages if st.operation == EMBED_PATCHES]
+        if len(embed) != 1:
+            raise JobSpecError(f"{args.pipeline} has no single embed.patches stage")
+        cfg = embed[0].config_dict()
+        if cfg.get("identity_version") != 2 or cfg.get("numerics") != STRICT_FP32:
+            raise JobSpecError(
+                f"{args.pipeline} must declare identity_version 2 and numerics {STRICT_FP32}"
+            )
+        with open(args.slides, newline="", encoding="utf-8") as f:
+            batch = parse_slide_rows(list(csv.DictReader(f)))
+        output = str(Path(args.output).resolve())
+        for e in batch.entries:
+            source = Path(e.source)
+            if not source.is_absolute():
+                source = (Path(args.slides).parent / source).resolve()
+            if not source.is_file():
+                raise JobSpecError(f"{e.image_id}: the source is not a readable file")
+            if args.disk_estimate is not None:
+                disk = args.disk_estimate
+            else:
+                if args.embedding_dim is None:
+                    raise JobSpecError("give --disk-estimate or --embedding-dim")
+                rows = e.max_patches or args.max_patches or int(cfg.get("max_patches", 0))
+                disk = estimate_extraction_bytes(
+                    rows, args.embedding_dim, int(cfg.get("batch_size", 8))
+                )
+            jobs.append(
+                JobSpec(
+                    kind=JobKind.EXTRACTION,
+                    work=ExtractionWork(
+                        pipeline=str(args.pipeline),
+                        pipeline_digest=pipeline_digest(pipeline),
+                        overrides=tuple(args.override),
+                        image_id=e.image_id,
+                        source_sha256=e.sha256,
+                        scene=e.scene,
+                        output_root=output,
+                        backend=args.backend,
+                    ),
+                    compute=compute,
+                    resources=ResourceRequest(disk_bytes=disk, wall_time_s=args.wall_time),
+                    requires=(),
+                    operational=Operational(
+                        locator=str(source),
+                        retry=retry,
+                        priority=args.priority,
+                        submitted_by=args.submitted_by,
+                        note=args.note,
+                        batch=batch.digest,
+                    ),
+                    **common,
+                )
+            )
+        batch_doc = {
+            "digest": batch.digest,
+            "entries": [
+                {
+                    "image_id": e.image_id,
+                    "source": e.source,
+                    "sha256": e.sha256,
+                    "scene": e.scene,
+                    "max_patches": e.max_patches,
+                }
+                for e in batch.entries
+            ],
+        }
+    elif args.mil is not None:
+        from infrastructure.job_inputs import bind_mil_inputs
+        from infrastructure.mil_config import load_experiment_config
+
+        if args.output is None or not args.store_root:
+            raise JobSpecError("--mil needs --output and at least one --store-root")
+        config = Path(args.mil).resolve()
+        mil_cfg = load_experiment_config(config)
+        if mil_cfg.identity_version != 2 or mil_cfg.numerics != STRICT_FP32:
+            raise JobSpecError(f"--mil needs identity_version 2 and numerics {STRICT_FP32}")
+        if mil_cfg.training.device.partition(":")[0] != args.device:
+            raise JobSpecError("--device must be the configuration's device kind")
+        config_sha256, bound_inputs = bind_mil_inputs(config)
+        requires = list(args.requires)
+        if args.requires_batch:
+            reader = open_reader(args.run)
+            try:
+                for digest_ in args.requires_batch:
+                    requires += reader.batch_jobs(digest_)
+            finally:
+                reader.close()
+        jobs.append(
+            JobSpec(
+                kind=JobKind.MIL_TRAINING,
+                work=MILWork(
+                    config_sha256=config_sha256,
+                    inputs=bound_inputs,
+                    store_roots=tuple(str(Path(r).resolve()) for r in args.store_root),
+                    output_root=str(Path(args.output).resolve()),
+                ),
+                compute=compute,
+                resources=ResourceRequest(
+                    disk_bytes=args.disk_estimate or 256 * 2**20, wall_time_s=args.wall_time
+                ),
+                requires=tuple(sorted(set(requires))),
+                operational=Operational(
+                    locator=str(config),
+                    retry=retry,
+                    priority=args.priority,
+                    submitted_by=args.submitted_by,
+                    note=args.note,
+                ),
+                **common,
+            )
+        )
+    else:
+        raise JobSpecError("give --slides (extraction) or --mil (training)")
+    resolve_definitions_root(args.root)
+    request: dict[str, object] = {"kind": "submit", "jobs": [j.document() for j in jobs]}
+    if batch_doc is not None:
+        request["batch"] = batch_doc
+    return _deliver_and_apply(args.run, request) | {"job_ids": [j.job_id for j in jobs]}
+
+
+def _deliver_and_apply(run: Path, request: dict[str, object]) -> dict[str, object]:
+    """Ledger writes go through the inbox; applied now if no supervisor owns the ledger."""
+    from domain.errors import LedgerBusyError
+    from infrastructure.ledger import JobLedger
+    from infrastructure.supervisor import deliver, ingest_inbox
+
+    Path(run).mkdir(parents=True, exist_ok=True)
+    path = deliver(run, request)
+    try:
+        ledger = JobLedger.open_owner(run)
+    except LedgerBusyError:
+        return {
+            "delivered": path.name,
+            "applied": False,
+            "note": "a supervisor owns the ledger and applies the request",
+        }
+    try:
+        applied = ingest_inbox(ledger, run)
+    finally:
+        ledger.close()
+    mine = [r for r in applied if r.get("request") == path.name]
+    return {"delivered": path.name, "applied": True, "results": mine}
+
+
+def _orchestrate_run(args: argparse.Namespace) -> dict[str, object]:
+    import os
+
+    from bootstrap import build_supervisor
+    from domain.orchestration import StorageReserve
+    from infrastructure.gpu_inventory import build_slots, query_gpus, restrict_to_visible
+    from infrastructure.orchestration_status import report
+    from infrastructure.supervisor import ingest_inbox
+
+    devices = restrict_to_visible(query_gpus(), os.environ.get("CUDA_VISIBLE_DEVICES"))
+    slots = build_slots(devices, gpus=args.gpus, cpu_slots=args.cpu_slots, mps=args.mps)
+    if not slots:
+        raise ExecutionUnsupportedError("no execution slots: give --gpus, --cpu-slots or --mps")
+    supervisor = build_supervisor(
+        args.run,
+        slots=slots,
+        root=args.root,
+        reserve=StorageReserve(args.reserve, args.reserve_fraction),
+        threads=args.threads,
+        lease_s=args.lease,
+        poll_s=args.poll,
+        cancel_grace_s=args.grace,
+        device_lock_directory=args.device_lock_dir,
+        device_lock_mode=args.device_lock_mode,
+    )
+    try:
+        if args.command == "reconcile":
+            ingest_inbox(supervisor.ledger, args.run)
+            supervisor.reconcile()
+        else:
+            supervisor.run(until_idle=not args.follow, max_seconds=args.max_seconds)
+        return report(supervisor.ledger)
+    finally:
+        supervisor.ledger.close()
+
+
+def _orchestrate_read(args: argparse.Namespace) -> object:
+    from infrastructure.ledger import open_reader
+    from infrastructure.orchestration_status import inspect, report, report_markdown, status
+
+    reader = open_reader(args.run)
+    try:
+        if args.command == "status":
+            return status(reader)
+        if args.command == "inspect":
+            return inspect(reader, args.job)
+        r = report(reader)
+        if args.out is not None:
+            Path(args.out).write_text(report_markdown(r), encoding="utf-8")
+        return r
+    finally:
+        reader.close()
+
+
+def orchestrate_main(argv: Sequence[str] | None = None) -> int:
+    """`pathology-ai-orchestrate`: multi-worker orchestration on one host (SPEC-009 Unit 004).
+
+    ENGINEERING VALIDATION ONLY on CPU/MPS (Q-O8). CUDA jobs need a hardware-validation
+    authorization from the committed registry; production scientific CUDA is not authorized.
+    """
+    parser = argparse.ArgumentParser(
+        prog="pathology-ai-orchestrate",
+        description="Single-host multi-worker orchestration of extraction and MIL jobs.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def run_arg(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--run", type=Path, required=True, help="the run root (ledger)")
+
+    s = sub.add_parser("submit", help="submit extraction jobs (slide list) or a MIL job")
+    run_arg(s)
+    s.add_argument("--root", type=Path, default=None, help="directory with pipelines/")
+    s.add_argument(
+        "--slides", type=Path, default=None, help="CSV: image_id,source,sha256[,scene,max_patches]"
+    )
+    s.add_argument("--pipeline", default=None, help="ID@VERSION (identity version 2)")
+    s.add_argument("--override", type=_override, action="append", default=[])
+    s.add_argument("--backend", default=None)
+    s.add_argument("--mil", type=Path, default=None, help="mil-experiment-config/2 file")
+    s.add_argument("--store-root", type=Path, action="append", default=[])
+    s.add_argument("--requires", action="append", default=[], metavar="JOB")
+    s.add_argument("--requires-batch", action="append", default=[], metavar="DIGEST")
+    s.add_argument("--output", type=Path, default=None)
+    s.add_argument("--device", choices=("cpu", "mps", "cuda"), required=True)
+    s.add_argument("--accelerator-model", default=None)
+    s.add_argument("--authorization", default=None)
+    s.add_argument("--disk-estimate", type=_bytes, default=None)
+    s.add_argument("--embedding-dim", type=int, default=None)
+    s.add_argument("--max-patches", type=int, default=None)
+    s.add_argument("--max-retries", type=int, default=2)
+    s.add_argument("--wall-time", type=float, default=None, help="seconds per attempt (O-C2)")
+    s.add_argument("--priority", type=int, default=0)
+    s.add_argument("--generation", type=int, default=0)
+    s.add_argument("--submitted-by", default=None)
+    s.add_argument("--note", default=None)
+
+    for name in ("run", "reconcile"):
+        r = sub.add_parser(
+            name,
+            help="supervise until idle"
+            if name == "run"
+            else "reconcile attempts and artifacts; dispatch nothing",
+        )
+        run_arg(r)
+        r.add_argument("--root", type=Path, default=None)
+        r.add_argument("--gpus", default="all", help="all, none, or GPU UUIDs (comma-separated)")
+        r.add_argument("--cpu-slots", type=int, default=0)
+        r.add_argument("--mps", action="store_true")
+        r.add_argument("--reserve", type=_bytes, default=10 * 2**30)
+        r.add_argument("--reserve-fraction", type=float, default=0.05)
+        r.add_argument("--threads", type=int, default=1)
+        r.add_argument("--lease", type=float, default=300.0)
+        r.add_argument("--poll", type=float, default=0.5)
+        r.add_argument("--grace", type=float, default=30.0)
+        r.add_argument("--follow", action="store_true", help="keep supervising when idle")
+        r.add_argument("--max-seconds", type=float, default=None)
+        r.add_argument("--device-lock-dir", type=Path, default=None)
+        r.add_argument(
+            "--device-lock-mode",
+            choices=("private", "shared"),
+            default=None,
+            help="private (one OS user) or shared (multi-user server; the namespace must be "
+            "provisioned); default $PATHOLOGY_AI_DEVICE_LOCK_MODE or private",
+        )
+
+    st = sub.add_parser("status", help="jobs, slots, progress")
+    run_arg(st)
+    ins = sub.add_parser("inspect", help="one job: spec, attempts, events")
+    run_arg(ins)
+    ins.add_argument("job")
+    rep = sub.add_parser("report", help="run summary (JSON; Markdown with --out)")
+    run_arg(rep)
+    rep.add_argument("--out", type=Path, default=None)
+    can = sub.add_parser("cancel", help="cancel a job, or every queued job")
+    run_arg(can)
+    can.add_argument("job", nargs="?")
+    can.add_argument("--all-queued", action="store_true")
+    rel = sub.add_parser("release", help="operator decision: queue a BLOCKED job again")
+    run_arg(rel)
+    rel.add_argument("job")
+    rel.add_argument("--note", default=None)
+    unq = sub.add_parser("unquarantine", help="operator decision: return a slot to service")
+    run_arg(unq)
+    unq.add_argument("slot")
+    unq.add_argument("--note", default=None)
+
+    args = parser.parse_args(argv)
+    try:
+        result: object
+        if args.command == "submit":
+            result = _orchestrate_submit(args)
+        elif args.command in ("run", "reconcile"):
+            result = _orchestrate_run(args)
+        elif args.command in ("status", "inspect", "report"):
+            result = _orchestrate_read(args)
+        elif args.command == "cancel":
+            if args.all_queued == (args.job is not None):
+                parser.exit(2, "pathology-ai-orchestrate: give a job or --all-queued\n")
+            targets = [args.job] if args.job else _queued(args.run)
+            result = [
+                _deliver_and_apply(args.run, {"kind": "cancel", "job_id": j}) for j in targets
+            ]
+        elif args.command == "release":
+            result = _deliver_and_apply(
+                args.run, {"kind": "release", "job_id": args.job, "note": args.note}
+            )
+        else:
+            result = _deliver_and_apply(
+                args.run, {"kind": "unquarantine", "slot": args.slot, "note": args.note}
+            )
+    except DefinitionsRootError as exc:
+        parser.exit(2, f"pathology-ai-orchestrate: error: {exc}\n")
+    except DomainError as exc:
+        parser.exit(3, f"pathology-ai-orchestrate: {exc.code}: {exc}\n")
+    json.dump(result, sys.stdout, indent=2, sort_keys=True, default=str)
+    sys.stdout.write("\n")
+    return 0
+
+
+def _queued(run: Path) -> list[str]:
+    from domain.orchestration import JobState
+    from infrastructure.ledger import open_reader
+
+    reader = open_reader(run)
+    try:
+        return [
+            j.job_id for j in reader.jobs((JobState.QUEUED, JobState.WAITING, JobState.RETRY_WAIT))
+        ]
+    finally:
+        reader.close()
+
+
+def orchestrate_worker_main(argv: Sequence[str] | None = None) -> int:
+    """Internal: the worker process (`worker <attempt directory>`), executed by a supervisor."""
+    from bootstrap import build_worker_runtime
+    from infrastructure.worker import run_worker
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 2 or args[0] != "worker":
+        print("usage: worker ATTEMPT_DIR (started by pathology-ai-orchestrate)", file=sys.stderr)
+        return 2
+    return run_worker(Path(args[1]), build_worker_runtime(None))
 
 
 if __name__ == "__main__":

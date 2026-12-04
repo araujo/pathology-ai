@@ -133,3 +133,14 @@ There is no tool, code path or default that converts, rewrites, re-hashes, renam
 Accept with G9-ARCHITECTURE. Every unit report must include:
 - the golden-digest comparison;
 - the smoke E2E read-only verification result, or the reason it was not run.
+
+## Implementation note — Unit 004 (2026-12-03)
+
+No decision of this ADR changes. Orchestration adds an **operational** job identity, `pai-job-<digest>` (`pathology-ai.job/1`).
+- **Kept apart from artifact identity.**
+  - The job identity never enters an artifact identity, and an artifact identity is never derived from it.
+  - Workers compute artifact identities exactly as before.
+  - The ledger records an artifact identity only once the worker reports it.
+- **Orchestrated jobs.** They are identity version 2 under `strict-fp32@1`. The default `identity_version` stays 1 (I-4, N-4).
+- **No overwrite, no repair.** Orchestration never replaces, repairs or discards an existing artifact (Q-O5). Running the same work again after a terminal state is a new job generation.
+- **Unit report.** The Unit 004 report includes the golden-digest comparison and the smoke E2E read-only verification against the durable baseline in `.claude/reports/009-verification-record.md`.

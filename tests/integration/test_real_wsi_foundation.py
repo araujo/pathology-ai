@@ -24,7 +24,7 @@ torch = pytest.importorskip("torch", reason="optional extra pathology-ai[embeddi
 
 from application.embedding_service import EmbeddingOutcome  # noqa: E402
 from bootstrap import Platform, build_platform  # noqa: E402
-from domain.embedding import StoreState  # noqa: E402
+from domain.embedding import EmbeddingManifest, StoreState  # noqa: E402
 from domain.errors import ModelInferenceError, ProfileUnavailableError  # noqa: E402
 from domain.ids import PipelineId, Version  # noqa: E402
 from domain.pipeline import ConfigValue, PipelineRef  # noqa: E402
@@ -126,6 +126,7 @@ def _assert_first_batch_matches_reader(
         )
     encoder = platform.encoders.resolve(m.encoder.component.name).create(cfg)
     try:
+        assert isinstance(m, EmbeddingManifest)  # these runs are identity version 1
         ctx = EncodeContext(0, 0, tuple(r.patch_id for r in records), m.precision, m.device)
         assert np.array_equal(np.asarray(encoder.encode_batch(batch, ctx)), rows[:n])
     finally:

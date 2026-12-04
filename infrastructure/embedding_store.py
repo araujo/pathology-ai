@@ -67,7 +67,7 @@ import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -329,6 +329,18 @@ def _identity_v1(i: dict[str, Any]) -> EmbeddingRunIdentity:
 # --------------------------------------------------------------------------- store
 
 
+class ChunkObserver(Protocol):
+    """Operational hooks around chunk writes (SPEC-009 Unit 004 workers): free-space checks,
+    cooperative cancellation at chunk boundaries and heartbeats. A hook may raise to stop the
+    run before anything is written; it never sees or changes embedding values."""
+
+    def before_write(self, store_id: str, index: int) -> None: ...
+
+    def before_commit(self, store_id: str, index: int) -> None: ...
+
+    def committed(self, store_id: str, index: int, chunk_count: int, directory: Path) -> None: ...
+
+
 class NumpyEmbeddingStore:
     """One store directory. Writable stores belong to exactly one writer at a time."""
 
@@ -339,6 +351,7 @@ class NumpyEmbeddingStore:
         *,
         writable: bool,
         lock: ExclusiveFileLock | None = None,
+        observer: ChunkObserver | None = None,
     ) -> None:
         if writable and lock is None:
             raise EmbeddingStoreConflictError("a writable store needs its writer lock")
@@ -346,6 +359,7 @@ class NumpyEmbeddingStore:
         self._header = header
         self._writable = writable
         self._lock = lock
+        self._observer = observer
         self._manifest_body: dict[str, Any] | None = None
         self.removed_temporaries: tuple[str, ...] = ()
         self._array: np.memmap[Any, np.dtype[Any]] | None = None
@@ -634,6 +648,8 @@ class NumpyEmbeddingStore:
 
     def write_chunk(self, index: int, rows: object) -> None:
         self._require_writable()
+        if self._observer is not None:
+            self._observer.before_write(self._header.store_id, index)
         lay = self._layout
         start, stop = lay.chunk_range(index)
         if index in self._known_committed():
@@ -658,6 +674,8 @@ class NumpyEmbeddingStore:
 
     def commit_chunk(self, index: int) -> ChunkCommit:
         self._require_writable()
+        if self._observer is not None:
+            self._observer.before_commit(self._header.store_id, index)
         if index in self._known_committed():
             raise EmbeddingStoreConflictError(f"chunk {index} is already committed")
         written = self._written.get(index)
@@ -671,6 +689,10 @@ class NumpyEmbeddingStore:
         del self._written[index]
         self._known_committed().add(index)
         self._session_commits.add(index)
+        if self._observer is not None:
+            self._observer.committed(
+                self._header.store_id, index, self._layout.chunk_count, self._dir
+            )
         return commit
 
     def finalize(self, manifest: AnyEmbeddingManifest) -> None:
@@ -832,8 +854,9 @@ def _remove_abandoned_temporaries(directory: Path) -> tuple[str, ...]:
 class NumpyEmbeddingStoreProvider:
     """Creates and reopens `NumpyEmbeddingStore`s below one root directory."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, observer: ChunkObserver | None = None) -> None:
         self._root = Path(root)
+        self._observer = observer
 
     @property
     def format(self) -> str:
@@ -891,7 +914,9 @@ class NumpyEmbeddingStoreProvider:
                     )
             if digest(body) != header.digest:
                 raise EmbeddingStoreIncompatibleError("the existing store maps other patches")
-            store = NumpyEmbeddingStore(directory, header, writable=True, lock=lock)
+            store = NumpyEmbeddingStore(
+                directory, header, writable=True, lock=lock, observer=self._observer
+            )
             ins = store.inspect()
             if ins.corrupt:
                 if recovery is RecoveryPolicy.RESUME_VERIFIED:
@@ -916,7 +941,9 @@ class NumpyEmbeddingStoreProvider:
         _write_coords(directory, header)
         replace_atomically(directory / HEADER, _document(header))
         fsync_path(self._root)
-        return NumpyEmbeddingStore(directory, header, writable=True, lock=lock)
+        return NumpyEmbeddingStore(
+            directory, header, writable=True, lock=lock, observer=self._observer
+        )
 
     def record_provenance(self, record: ExecutionProvenance) -> str:
         """Append one execution record under `<root>/.provenance/<store id>/` (SPEC-009)."""

@@ -186,3 +186,10 @@ Accept with G9-ARCHITECTURE. Unit 003 is accepted at G9-NUMERICS, with these con
 - the CUDA items listed in D9 stay BLOCKED BY HARDWARE until Unit 005.
 
 The review decisions Q12–Q13 are recorded in D8a and in SPEC-009 §17. Nothing in this ADR is implemented in Unit 001.
+
+## Implementation note — Unit 004 (2026-12-03)
+
+No decision of this ADR changes. The orchestration launch contract (N-10 … N-12):
+- **What the supervisor sets for every worker.** `CUBLAS_WORKSPACE_CONFIG` (`:4096:8` or `:16:8`); `NVIDIA_TF32_OVERRIDE=0`; pinned thread variables (`OMP`, `MKL`, `OPENBLAS`, `VECLIB`, `NUMEXPR`); `PYTHONHASHSEED=0`; `CUDA_VISIBLE_DEVICES` set to the slot's UUID (empty for CPU and MPS workers).
+- **What it removes.** `TORCH_ALLOW_TF32_CUBLAS_OVERRIDE` and `PYTORCH_ENABLE_MPS_FALLBACK`.
+- **Process discipline.** Workers are executed, never forked; the supervisor never imports torch (tested). One job runs per process. A contaminated worker reports, exits and is never reused; a valid artifact published before the contamination still completes its job, recorded as an incident.

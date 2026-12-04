@@ -5,7 +5,7 @@
 - G9-STORAGE: **APPROVED WITH CONDITIONS** (2026-11-29; conditions S-1 … S-9 in §12).
 - G9-IDENTITY: **APPROVED WITH CONDITIONS** (2026-12-01; conditions I-1 … I-11 in §12).
 - G9-NUMERICS: **APPROVED WITH CONDITIONS** (2026-12-03; conditions N-1 … N-12 in §12).
-- Accepted: Units 001, 002 and 003. Unit 004 is in planning only. Unit 005 is not authorized.
+- Accepted: Units 001, 002 and 003. Unit 004 was authorized with conditions on 2026-12-03 (Q-O1 … Q-O8 in §12) and is implemented (uncommitted), awaiting G9-ORCHESTRATION. Unit 005 is not authorized.
 - **Multi-GPU execution: NO-GO.**
 **Priority:** P1
 **Dependencies:** SPEC-005 (embedding store), SPEC-006 (foundation-model runtime), SPEC-007 (MIL training and checkpoints), SPEC-008 (protocol values unchanged)
@@ -170,6 +170,14 @@ This specification defines the architecture that closes those gaps. It does so w
 
 ## 9. Orchestration model (Unit 004)
 
+> **As built (2026-12-03):** the detailed design in `.claude/specs/009-004-multi-worker-orchestration.md` supersedes this outline where they differ:
+> - one freshly executed worker process per job (Q-O2), not one long-lived worker per GPU;
+> - a SQLite WAL job ledger owned by a single supervisor (Q-O3);
+> - host-wide GPU allocation locks keyed by UUID;
+> - at-least-once execution; at most one finalized artifact per identity within its protected artifact namespace (one store root or checkpoint root, under Unit 001 locks and claims). Exactly-once execution is not claimed.
+>
+> The outline below is kept as the original plan.
+
 **Launch**
 - A local launcher starts one worker process per visible GPU with the `spawn` start method. Each worker gets its own `CUDA_VISIBLE_DEVICES`, and the physical ordinal and UUID are recorded as provenance.
 
@@ -254,6 +262,8 @@ Full task: `.claude/prompts/009-001-storage-and-concurrency-safety.md`.
 
 ### Unit 004 — Multi-Worker Orchestration
 
+**Detailed design:** `.claude/specs/009-004-multi-worker-orchestration.md`. **Task:** `.claude/prompts/009-004-multi-worker-orchestration.md`. **Authorized with conditions (2026-12-03) and implemented (uncommitted);** report `.claude/reports/009-004-multi-worker-orchestration.md`. G9-ORCHESTRATION PENDING. Decisions Q-O1 … Q-O8 in §12.
+
 **Scope**
 - A launcher CLI with process-per-device workers (spawn) and deterministic assignment.
 - **Disk-capacity preflight and monitoring** (condition S-6):
@@ -268,6 +278,10 @@ Full task: `.claude/prompts/009-001-storage-and-concurrency-safety.md`.
 - The disk preflight refuses a run whose planned writes would cross the reserve. The monitor stops workers cleanly, with no half-written chunk, when the reserve is crossed during a run (tested with a simulated free-space source).
 - Killing a worker leaves its slides resumable by any other worker.
 - No new dependency.
+
+*Interpretation, as built:*
+- "Any other worker" is bounded by N-7 / Q-N7: any worker **on the same physical device**. On CPU, that is any CPU worker on the host. On a GPU, it is a worker on the same GPU UUID; another device needs a separately validated and approved cross-device policy.
+- "Exactly once" is read as artifact uniqueness: at most one finalized artifact per identity within its protected artifact namespace (one store root or checkpoint root, under Unit 001 locks and claims), identical to a sequential run. It is not a global exactly-once guarantee. Execution attempts are at-least-once and recorded.
 
 ### Unit 005 — Linux and Multi-GPU Validation
 
@@ -326,7 +340,7 @@ Units 002 and 003 are ordered because the execution profile (Unit 002) defines t
 | G9-STORAGE | Unit 001 report and tests | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-11-29); macOS / local POSIX only |
 | G9-IDENTITY | Unit 002 (report 009-002) | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-12-01); CPU/MPS engineering and synthetic tests only |
 | G9-NUMERICS | Unit 003 (CPU/MPS verified; CUDA items blocked) | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-12-03); CPU/MPS engineering only |
-| G9-ORCHESTRATION | Unit 004 | Architecture reviewer | **PENDING** |
+| G9-ORCHESTRATION | Unit 004 (report 009-004) | Architecture reviewer | **PENDING**; reviewed 2026-12-03: direction accepted, completion conditions O-C1 … O-C6 implemented, awaiting review |
 | G9-GPU-VALIDATION | Unit 005 on NVIDIA hardware | Architecture reviewer | **PENDING** |
 
 **G9-STORAGE conditions (2026-11-29)**
@@ -375,6 +389,44 @@ Units 002 and 003 are ordered because the execution profile (Unit 002) defines t
 | N-10 | Unit 004 enforces one active workload per worker process |
 | N-11 | Contaminated workers are terminated |
 | N-12 | CUDA environment variables are supplied before worker launch |
+
+**Unit 004 authorization decisions (2026-12-03)**
+
+| # | Decision |
+|---|---|
+| Q-O1 | Single host approved; AGDX topology unconfirmed |
+| Q-O2 | A fresh, independently launched process per job |
+| Q-O3 | Supervisor-only ledger writes |
+| Q-O4 | Bounded, configurable retries and backoff (BUSY 2–60 s, ≤ 30 min, uncounted; crash ≤ 2 retries after reconciliation; SIGBUS and disk exhaustion suspend; OOM, numerical, profile/device and authorization failures terminal or operator-blocked) |
+| Q-O5 | No automatic corrupt-artifact discard; destructive recovery only by a separate, explicitly authorized administrative operation |
+| Q-O6 | `STORAGE_CAPACITY` and `DEVICE_ASSIGNMENT_MISMATCH` approved |
+| Q-O7 | Versioned, validated slide lists with input integrity binding |
+| Q-O8 | CPU/MPS orchestration is engineering-only |
+
+**Unit 004 architecture review (2026-12-03)**
+- **Accepted:**
+  - supervisor and worker in infrastructure; pure policies in `domain/orchestration.py`;
+  - supervisor-only SQLite writes; a fresh process per workload;
+  - GPU allocation and attempt-lock handoff;
+  - at-least-once execution with immutable, verified publication;
+  - new generations for terminal resubmission;
+  - the F-2 correction; signal classification by name;
+  - the evidence-retention record and the `a680a938` baseline, which is **not** a reconstruction of the lost Unit 001 evidence.
+- **Completion conditions:**
+
+| # | Condition | Status |
+|---|---|---|
+| O-C1 | Scientific input integrity (MIL inputs bound; no verification-to-consumption race) | Implemented, awaiting review (job schema /2) |
+| O-C2 | Wall-time enforcement through the safe cancellation lifecycle | Implemented, awaiting review (ledger schema /2) |
+| O-C3 | Reconciliation proves the complete scientific binding | Implemented, awaiting review |
+| O-C4 | Shared device-lock namespace for multi-user servers; fail closed | Implemented and documented; real multi-user validation in Unit 005 |
+| O-C5 | One admission authority per storage pool (enforced) | Implemented, awaiting review |
+| O-C6 | F-2: refused sessions never invalidate authoring sessions; ambiguity fails closed | Implemented, awaiting review |
+
+**Evidence retention (2026-12-03).**
+- The lost Unit 001 smoke listing is an evidence-retention gap. The partial evidence that remains is not equivalent to the original comparison.
+- The durable baseline is `a680a938…`; its record is `.claude/reports/009-verification-record.md`.
+- Gate evidence never depends only on scratchpads.
 
 **Rules**
 - No unit starts before its predecessor's gate is approved, and no gate is self-approved.
@@ -456,4 +508,5 @@ Each unit's TASK is written only after the previous gate is approved: `.claude/p
 See `.claude/architecture/project-roadmap.md`:
 - SurGen stays the historical baseline, and full SurGen retraining is not planned.
 - The next proposed milestone is multi-tissue dataset onboarding (lung, kidney, breast and prostate) for disease-specific models trained with AGDX. It needs its own future specification.
-- Nothing in SPEC-009 implements it.
+- A future product requirement (recorded 2026-12-03) is independent research projects without source-code changes: a project template, `make validate`, `make train`, and multi-researcher submission to the shared GPU infrastructure. The proposed milestones are SPEC-010 (Multi-Tissue Dataset Onboarding) and SPEC-011 (Researcher Experience and Project SDK). The Makefile is a thin operational interface only.
+- Nothing in SPEC-009 implements either.

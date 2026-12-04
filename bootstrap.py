@@ -6,7 +6,7 @@ This is the only module allowed to import every layer.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +33,16 @@ from application.registries import (
 )
 from application.runner import PipelineRunner
 from domain.image import ChannelOrder
+from domain.mil import MILDatasetManifest, SplitManifest
+from domain.orchestration import (
+    ExtractionWork,
+    JobKind,
+    JobSpec,
+    MILWork,
+    Slot,
+    StorageReserve,
+    pipeline_digest,
+)
 from domain.pipeline import PipelineDefinition, ResourceBudget
 from domain.project import ProjectDefinition
 from domain.reading import ReadLimits
@@ -41,11 +51,14 @@ from infrastructure.embedding_store import NumpyEmbeddingStoreProvider
 from infrastructure.imaging.integrity import PartialContentFingerprinter
 from infrastructure.mil_artifacts import DirectoryCheckpointStore
 from infrastructure.mil_bags import NumpyBagSource
+from infrastructure.mil_config import MILExperimentConfig
 from infrastructure.runtime import (
     InlineJobExecutor,
     LocalEnvironmentProbe,
     SystemClock,
 )
+from infrastructure.supervisor import Supervisor, SupervisorConfig
+from infrastructure.worker import WorkerRuntime, WorkloadHooks, WorkloadOutcome
 from plugins.embedding.operations import EmbeddingOperation
 from plugins.embedding.reference import ReferenceProjectionFactory
 from plugins.imaging.czi import CziBackend
@@ -342,3 +355,355 @@ def build_mil(store_roots: Sequence[Path], checkpoint_root: Path) -> MILServices
             numerics=_numerical_contexts(),
         ),
     )
+
+
+# --------------------------------------------------------------- orchestration (SPEC-009 Unit 004)
+
+
+def mil_dataset(services: MILServices, cfg: MILExperimentConfig) -> MILDatasetManifest:
+    """The dataset a `mil-experiment-config` declares (labels file, stores, policy)."""
+    from infrastructure.mil_config import build_dataset
+
+    return build_dataset(services.datasets, cfg)
+
+
+def mil_split(
+    services: MILServices, cfg: MILExperimentConfig, dataset: MILDatasetManifest
+) -> SplitManifest:
+    from infrastructure.mil_config import build_split
+
+    return build_split(services.datasets, cfg, dataset)
+
+
+class ExtractionWorkload:
+    """One WSI through a declarative v2 pipeline, inside a worker process."""
+
+    def __init__(self, root: Path | None, checkpoints: Mapping[str, Path] | None = None) -> None:
+        self._root = root
+        self._checkpoints = checkpoints
+
+    def run(self, job: JobSpec, slot: Slot, hooks: WorkloadHooks) -> WorkloadOutcome:
+        from domain.errors import JobSpecError
+        from domain.ids import ImageId, PipelineId, Version
+        from domain.modality import KNOWN_MODALITIES
+        from domain.pipeline import PipelineRef
+        from infrastructure.authorizations import hardware_validation_authorization
+        from plugins.embedding.operations import HARDWARE_VALIDATION_EXTRA
+        from ports import EmbeddingBagPayloadV2, ImageSource
+
+        work = job.work
+        assert isinstance(work, ExtractionWork)
+        platform = build_platform(self._root, checkpoints=self._checkpoints)
+        pid, _, version = work.pipeline.partition("@")
+        pipeline = platform.pipelines.get(PipelineRef(PipelineId(pid), Version(version)))
+        if pipeline_digest(pipeline) != work.pipeline_digest:
+            raise JobSpecError(
+                f"pipeline {work.pipeline} changed since the job was submitted; resubmit"
+            )
+        extras: dict[str, object] = {}
+        if job.authorization is not None:
+            extras[HARDWARE_VALIDATION_EXTRA] = hardware_validation_authorization(
+                resolve_definitions_root(self._root), job.authorization
+            )
+        service = EmbeddingService(
+            imaging=platform.imaging,
+            runner=platform.runner,
+            stores=lambda out: NumpyEmbeddingStoreProvider(out, observer=hooks),
+        )
+        source = ImageSource(
+            ImageId(work.image_id), Path(job.operational.locator), KNOWN_MODALITIES["wsi"]
+        )
+        outcome = service.run(
+            source,
+            pipeline,
+            Path(work.output_root),
+            scene=work.scene,
+            backend=work.backend,
+            overrides=[*work.overrides, ("embed", "device", slot.device)],
+            extras=extras,
+        )
+        payload = outcome.payload
+        if not isinstance(payload, EmbeddingBagPayloadV2):
+            raise JobSpecError("orchestrated extraction must produce a v2 store")
+        m = payload.manifest
+        hooks.artifact(m.store.store_id)
+        return WorkloadOutcome(
+            m.store.store_id,
+            work.output_root,
+            {
+                "content_digest": m.content_digest,
+                "run_identity": m.run_identity,
+                "rows": m.row_count,
+                "patches_resumed": payload.metrics.patches_resumed,
+                "device_kind": m.device_kind,
+            },
+        )
+
+    def published(self, job: JobSpec, identity: str) -> dict[str, object] | None:
+        from domain.errors import DomainError
+
+        work = job.work
+        assert isinstance(work, ExtractionWork)
+        try:
+            store = NumpyEmbeddingStoreProvider(Path(work.output_root)).open_existing(identity)
+            try:
+                body = store.finalized_manifest()
+            finally:
+                store.close()
+        except DomainError:
+            return None
+        return {"content_digest": body.get("content_digest"), "rows": body.get("row_count")}
+
+
+class MILTrainingWorkload:
+    """One `mil-experiment-config/2` experiment, inside a worker process."""
+
+    def __init__(self, root: Path | None) -> None:
+        self._root = root
+
+    def run(self, job: JobSpec, slot: Slot, hooks: WorkloadHooks) -> WorkloadOutcome:
+        from domain.errors import JobSpecError
+        from domain.execution import STRICT_FP32
+        from infrastructure.authorizations import hardware_validation_authorization
+        from infrastructure.job_inputs import snapshot_mil_inputs
+        from infrastructure.reconciliation import mil_checkpoint_root
+
+        work = job.work
+        assert isinstance(work, MILWork)
+        # Verified private copies of every bound input; only they are consumed (O-C1).
+        cfg = snapshot_mil_inputs(work, Path(job.operational.locator), hooks.workspace)
+        if cfg.identity_version != 2 or cfg.numerics != STRICT_FP32:
+            raise JobSpecError(f"orchestrated MIL needs identity version 2 and {STRICT_FP32}")
+        if cfg.training.device.partition(":")[0] != slot.kind.value:
+            raise JobSpecError("the configuration's device kind is not the job's")
+        authorization = (
+            hardware_validation_authorization(
+                resolve_definitions_root(self._root), job.authorization
+            )
+            if job.authorization is not None
+            else None
+        )
+        services = build_mil([Path(r) for r in work.store_roots], mil_checkpoint_root(work))
+        dataset = mil_dataset(services, cfg)
+        split = mil_split(services, cfg, dataset)
+        exp = services.training.experiment(
+            name=cfg.name,
+            dataset=dataset,
+            split=split,
+            architecture=cfg.architecture,
+            hyperparameters=cfg.hyperparameters,
+            training=cfg.training,
+            accepted_key=cfg.accepted_key,
+            identity_version=2,
+            numerics=cfg.numerics,
+            authorization=authorization,
+        )
+        hooks.artifact(exp.identity)
+        outcome = services.training.train(
+            exp, dataset, split, placement=slot.device, authorization=authorization
+        )
+        return WorkloadOutcome(
+            exp.identity,
+            work.output_root,
+            {
+                "dataset_digest": dataset.digest,
+                "split_digest": split.digest,
+                "weights_sha256": outcome.checkpoint.weights_sha256,
+                "reused": outcome.reused,
+            },
+        )
+
+    def published(self, job: JobSpec, identity: str) -> dict[str, object] | None:
+        from domain.errors import DomainError
+        from infrastructure.reconciliation import mil_checkpoint_root
+
+        work = job.work
+        assert isinstance(work, MILWork)
+        try:
+            found = DirectoryCheckpointStore(mil_checkpoint_root(work)).find(identity)
+        except DomainError:
+            return None
+        return None if found is None else {"weights_sha256": found.weights_sha256}
+
+
+def plan_recomputer(
+    root: Path | None, image_backends: Callable[[], ImageBackendRegistry] | None = None
+) -> Callable[[JobSpec], tuple[str, str]]:
+    """Recompute an extraction job's plan and patch-manifest digests from its bound source and
+    pipeline (review O-C3), so reconciliation can verify the identity's planning bindings
+    (e.g. a different stride) without the encoder. Runs the job's own pipeline truncated before
+    its embedding stage: tissue detection, planning and the pixel-free patch manifest. No model
+    runtime is imported."""
+    from dataclasses import replace
+
+    from domain.errors import DuplicateRegistrationError, JobSpecError
+    from domain.ids import ImageId, PipelineId, StageId, Version
+    from domain.modality import KNOWN_MODALITIES
+    from domain.pipeline import PipelineRef as Ref
+    from domain.pipeline import PortRef
+    from ports import ImageSource
+
+    def recompute(job: JobSpec) -> tuple[str, str]:
+        work = job.work
+        assert isinstance(work, ExtractionWork)
+        platform = build_platform(root)
+        if image_backends is not None:
+            backends = image_backends()
+            for backend in backends.backends():
+                try:
+                    platform.readers.register(backend)
+                except DuplicateRegistrationError:
+                    pass  # a production backend build_platform already registered
+            platform = replace(
+                platform,
+                preprocessing_runs=PreprocessingService(
+                    imaging=build_imaging_service(backends=backends), runner=platform.runner
+                ),
+            )
+        pid, _, version = work.pipeline.partition("@")
+        definition = platform.pipelines.get(Ref(PipelineId(pid), Version(version)))
+        if pipeline_digest(definition) != work.pipeline_digest:
+            raise JobSpecError("the pipeline definition changed since submission")
+        embed = {st.stage_id for st in definition.stages if st.operation.name == "embed.patches"}
+        tissue = [
+            st.stage_id
+            for st in definition.stages
+            if any(o.name == "mask" for o in st.outputs) and st.stage_id not in embed
+        ]
+        outputs = dict(definition.outputs)
+        if len(embed) != 1 or len(tissue) != 1 or not {"plan", "manifest"} <= set(outputs):
+            raise JobSpecError(f"{work.pipeline} has no recomputable planning stages")
+        truncated = replace(
+            definition,
+            stages=tuple(st for st in definition.stages if st.stage_id not in embed),
+            edges=tuple(e for e in definition.edges if e.target.stage not in embed),
+            outputs=(
+                ("manifest", outputs["manifest"]),
+                ("mask", PortRef(StageId(str(tissue[0])), "mask")),
+                ("plan", outputs["plan"]),
+            ),
+        )
+        source = ImageSource(
+            ImageId(work.image_id), Path(job.operational.locator), KNOWN_MODALITIES["wsi"]
+        )
+        outcome = platform.preprocessing_runs.run(
+            source,
+            truncated,
+            scene=work.scene,
+            backend=work.backend,
+            overrides=[o for o in work.overrides if StageId(o[0]) not in embed],
+        )
+        return outcome.plan.plan_digest, outcome.manifest.manifest_digest
+
+    return recompute
+
+
+def build_worker_runtime(
+    root: Path | None, checkpoints: Mapping[str, Path] | None = None
+) -> WorkerRuntime:
+    """The worker process's composition. Only workers import the model runtime."""
+    from plugins.models.device_assignment import verify_slot
+
+    def contamination() -> str | None:
+        import sys
+
+        module = sys.modules.get("plugins.models.numerics")
+        return None if module is None else module.contamination()
+
+    return WorkerRuntime(
+        workloads={
+            JobKind.EXTRACTION: ExtractionWorkload(root, checkpoints),
+            JobKind.MIL_TRAINING: MILTrainingWorkload(root),
+        },
+        verify_device=verify_slot,
+        contamination=contamination,
+    )
+
+
+WORKER_ENTRY = "from cli import orchestrate_worker_main as m; raise SystemExit(m())"
+
+
+def default_worker_command() -> tuple[str, ...]:
+    import sys
+
+    return (sys.executable, "-c", WORKER_ENTRY, "worker")
+
+
+def authorization_resolver(root: Path | None) -> Callable[[str], bool]:
+    """Resolves an authorization id against the committed registry *now* (re-read each time)."""
+    from domain.errors import DomainError
+    from infrastructure.authorizations import hardware_validation_authorization
+
+    definitions = resolve_definitions_root(root)
+
+    def resolves(authorization_id: str) -> bool:
+        try:
+            hardware_validation_authorization(definitions, authorization_id)
+        except DomainError:
+            return False
+        return True
+
+    return resolves
+
+
+def build_supervisor(
+    run_root: Path,
+    *,
+    slots: tuple[Slot, ...],
+    root: Path | None = None,
+    launcher: tuple[str, ...] | None = None,
+    reserve: StorageReserve | None = None,
+    threads: int = 1,
+    lease_s: float = 300.0,
+    poll_s: float = 0.5,
+    cancel_grace_s: float = 30.0,
+    device_lock_directory: Path | None = None,
+    extra_env: Mapping[str, str] | None = None,
+    image_backends: Callable[[], ImageBackendRegistry] | None = None,
+    device_lock_mode: str | None = None,
+    storage_pool_directory: Path | None = None,
+) -> Supervisor:
+    """Own the ledger (fail fast if another supervisor does) and compose the supervisor."""
+    from infrastructure.gpu_inventory import (
+        DeviceLockMode,
+        DeviceLocks,
+        device_lock_dir,
+    )
+    from infrastructure.gpu_inventory import device_lock_mode as configured_mode
+    from infrastructure.ledger import JobLedger
+
+    definitions = resolve_definitions_root(root)
+    env = {
+        ROOT_ENV_VAR: str(definitions),
+        "PYTHONPATH": os.pathsep.join(
+            p for p in (str(_MODULE_DIR), os.environ.get("PYTHONPATH", "")) if p
+        ),
+        **(extra_env or {}),
+    }
+    ledger = JobLedger.open_owner(run_root)
+    try:
+        config = SupervisorConfig(
+            run_root=Path(run_root),
+            slots=slots,
+            launcher=launcher or default_worker_command(),
+            device_locks=DeviceLocks(
+                device_lock_directory or device_lock_dir(),
+                Path(run_root),
+                DeviceLockMode(device_lock_mode) if device_lock_mode else configured_mode(),
+            ),
+            authorized=authorization_resolver(root),
+            definitions_root=definitions,
+            recompute_plan=plan_recomputer(root, image_backends),
+            reserve=reserve or StorageReserve(),
+            storage_pool_directory=storage_pool_directory,
+            threads=threads,
+            lease_s=lease_s,
+            poll_s=poll_s,
+            cancel_grace_s=cancel_grace_s,
+            worker_cwd=_MODULE_DIR,
+            extra_env=env,
+        )
+        return Supervisor(ledger, config)
+    except BaseException:
+        ledger.close()
+        raise

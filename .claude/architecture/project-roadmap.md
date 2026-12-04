@@ -1,6 +1,6 @@
 # Project Roadmap — Direction After SPEC-009
 
-**Recorded:** 2026-11-29, at the request of the architecture reviewer (SPEC-009 Unit 001 review)
+**Recorded:** 2026-11-29, at the request of the architecture reviewer (SPEC-009 Unit 001 review). **Updated:** 2026-12-03 (SPEC-009 Unit 004 review §5: researcher experience)
 **Status:** Direction only. Nothing here is specified, authorized or implemented.
 
 ## Current position
@@ -8,7 +8,7 @@
 | Item | State |
 |---|---|
 | SPEC-008 (SurGen MSI) | The **historical experimental baseline**. Phase C2 is paused (2 of 5 pilot WSIs pinned); Phase D has not started. The technical smoke E2E run passed (report 008-smoke-e2e) |
-| SPEC-009 (multi-GPU execution) | Unit 001 accepted (G9-STORAGE, approved with conditions). Unit 002 in planning. Units 003–005 unauthorized. Multi-GPU execution is NO-GO |
+| SPEC-009 (multi-GPU execution) | Units 001–003 accepted with conditions (G9-STORAGE, G9-IDENTITY, G9-NUMERICS). Unit 004 implemented, G9-ORCHESTRATION pending. Unit 005 unauthorized. Multi-GPU execution is NO-GO |
 
 ## Direction
 
@@ -20,6 +20,30 @@
 3. **AGDX** will be used to train new disease-specific models.
 4. **Initial candidate cohorts:** lung, kidney, breast and prostate.
 5. **A separate, future specification** covers dataset selection, licensing, WSI format validation and scientific protocols, per cohort. It is **not** written or implemented now.
+
+## Future product requirement: independent research projects (recorded 2026-12-03)
+
+The framework must support independent research projects **without source-code changes**. A researcher should eventually be able to:
+
+1. Create a project from a template.
+2. Point the project configuration at a local WSI dataset.
+3. Configure labels, splits, encoder, MIL architecture and training parameters.
+4. Run `make validate`.
+5. Run `make train`.
+6. Obtain a trained model, predictions, evaluation metrics and reproducible experiment reports.
+
+**Shared infrastructure.** Several researchers should be able to submit independent projects to the shared GPU infrastructure (the SPEC-009 Unit 004 orchestration, after G9-ORCHESTRATION and G9-GPU-VALIDATION).
+
+**The Makefile** is a thin operational interface over the existing CLIs and declarative configuration. It is not a scientific implementation layer: no protocol value, identity, numerical setting or scientific decision lives in it.
+
+**Proposed future milestones.** Not specified, authorized or implemented:
+
+| Milestone | Scope |
+|---|---|
+| SPEC-010 — Multi-Tissue Dataset Onboarding | The direction above: cohorts, licences, formats, protocols |
+| SPEC-011 — Researcher Experience and Project SDK | Project templates, configuration schema, `make validate` / `make train`, reproducible reports, multi-researcher submission |
+
+**Unchanged.** SurGen remains the historical baseline. Future AGDX training targets new diseases and tissues, not SurGen retraining.
 
 ## Dependencies the future milestone inherits
 

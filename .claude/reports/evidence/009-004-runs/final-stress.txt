@@ -1,0 +1,3 @@
+# final-stress (2026-12-03, uncommitted tree on 4ee806f); host paths redacted
+225 passed, 1127 deselected in 818.98s (0:13:38)
+exit=0

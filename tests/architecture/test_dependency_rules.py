@@ -378,3 +378,35 @@ def test_wsi_inventory_source_opens_files_read_only() -> None:
             attr
         )
     assert modes == ["rb"]
+
+
+# SPEC-009 Unit 004 §10: orchestration is cohort-, tissue-, disease- and encoder-agnostic, and the
+# supervisor side never imports a model runtime (only workers do, through the composition root).
+ORCHESTRATION_MODULES = [
+    "domain/orchestration.py",
+    "infrastructure/attempts.py",
+    "infrastructure/filesystems.py",
+    "infrastructure/gpu_inventory.py",
+    "infrastructure/job_inputs.py",
+    "infrastructure/ledger.py",
+    "infrastructure/orchestration_status.py",
+    "infrastructure/reconciliation.py",
+    "infrastructure/storage_pools.py",
+    "infrastructure/supervisor.py",
+    "infrastructure/worker.py",
+    "infrastructure/worker_processes.py",
+]
+
+
+@pytest.mark.parametrize("relative", ORCHESTRATION_MODULES)
+def test_orchestration_names_no_cohort_tissue_target_or_encoder(relative: str) -> None:
+    text = (ROOT / relative).read_text(encoding="utf-8").lower()
+    for pattern in COHORT_FORBIDDEN:
+        assert not re.search(pattern, text), f"{relative} matches {pattern}"
+
+
+@pytest.mark.parametrize("relative", ORCHESTRATION_MODULES)
+def test_orchestration_imports_no_model_runtime(relative: str) -> None:
+    names = {n.split(".")[0] for n in _imports(ROOT / relative)}
+    assert not names & {"torch", "timm"}, relative
+    assert "plugins" not in names, f"{relative} must not import plugins (torch lives there)"

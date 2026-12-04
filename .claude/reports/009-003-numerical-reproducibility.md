@@ -339,9 +339,9 @@ Units 004–005 stay unauthorized. Multi-GPU execution stays **NO-GO**. C2 stays
 | Golden digests | v1, Unit 002 v2 and the Unit 003 enforced goldens all reproduce |
 | C2 binding, regenerated | `14fd2818…3039`, identical; every bound file unchanged |
 
-**Smoke E2E artifacts, read-only.** The opt-in test passes: 5 stores finalized, both checkpoints equal, tree unchanged during the test. The Unit 001 baseline listing, kept in a session scratchpad, was **lost** between sessions, so the 200-file hash comparison against it could not be repeated today. Equivalent evidence instead:
+**Smoke E2E artifacts, read-only.** The opt-in test passes: 5 stores finalized, both checkpoints equal, tree unchanged during the test. The Unit 001 baseline listing, kept in a session scratchpad, was **lost** between sessions, so the 200-file hash comparison against it could not be repeated today. This is an **evidence-retention gap** (recorded in `.claude/reports/009-verification-record.md` §1). The following is partial evidence only and **not equivalent** to that comparison:
 - no entry of the run directory is newer than the run itself (2026-11-11);
 - the run's own `steps.sha256` re-verifies 10 of 11 entries. The eleventh, `projects/cohorts/surgen-msi/cohort.yaml`, differs because that file was committed in its final form on 2026-11-13 (`e8d3d2f`, D-11/D-12), after the smoke run hashed its working draft. It is unchanged throughout SPEC-009 and is not C2-bound;
-- a fresh listing (200 files, SHA-256 `a680a938…`) was captured for later comparisons.
+- a fresh listing (200 files, SHA-256 `a680a938…`) was captured for later comparisons. It was persisted in Unit 004 as `.claude/reports/evidence/009-smoke-e2e-listing-a680a938.sha256` (amended 2026-12-03 under the Unit 004 authorization; the original wording called the partial evidence "equivalent").
 
 **A false alarm, resolved.** A `_verification` directory that seemed to have vanished from `smoke_e2e/` belongs to `surgen-msi/embeddings/`. It is intact and unmodified since 2026-11-04.

@@ -8,13 +8,13 @@ location travels in `ExecutionRequest.extras`, so it never enters a fingerprint 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from application.imaging_service import ImagingService
 from application.runner import ExecutionOutcome, ExecutionRequest, PipelineRunner
-from domain.embedding import EmbeddingManifest
+from domain.embedding import EmbeddingManifest, EmbeddingManifestV2
 from domain.errors import ExecutionUnsupportedError
 from domain.ids import TaskId, Version
 from domain.manifest import PatchManifest
@@ -24,6 +24,7 @@ from domain.task import OutputKind, OutputSchema, TaskDefinition, TaskType
 from ports import (
     EMBEDDING_STORE_EXTRA,
     EmbeddingBagPayload,
+    EmbeddingBagPayloadV2,
     EmbeddingStoreProvider,
     ImageSource,
     PatchManifestPayload,
@@ -43,10 +44,10 @@ class EmbeddingOutcome:
     execution: ExecutionOutcome
     plan: PatchPlan
     patch_manifest: PatchManifest
-    payload: EmbeddingBagPayload
+    payload: EmbeddingBagPayload | EmbeddingBagPayloadV2
 
     @property
-    def manifest(self) -> EmbeddingManifest:
+    def manifest(self) -> EmbeddingManifest | EmbeddingManifestV2:
         return self.payload.manifest
 
 
@@ -75,6 +76,7 @@ class EmbeddingService:
         backend: str | None = None,
         overrides: Sequence[tuple[str, str, ConfigValue]] = (),
         budget: ResourceBudget | None = None,
+        extras: Mapping[str, object] | None = None,
     ) -> EmbeddingOutcome:
         """Run `pipeline` on a real image. It must output `plan`, `manifest` and `embeddings`.
 
@@ -92,7 +94,7 @@ class EmbeddingService:
                     budget=budget or ResourceBudget(),
                     source=image,
                     config_overrides=tuple(overrides),
-                    extras={EMBEDDING_STORE_EXTRA: self._stores(output_dir)},
+                    extras={**(extras or {}), EMBEDDING_STORE_EXTRA: self._stores(output_dir)},
                 )
             )
         plan = outcome.outputs["plan"].payload
@@ -101,7 +103,7 @@ class EmbeddingService:
         if not (
             isinstance(plan, PatchPlan)
             and isinstance(manifest, PatchManifestPayload)
-            and isinstance(payload, EmbeddingBagPayload)
+            and isinstance(payload, EmbeddingBagPayload | EmbeddingBagPayloadV2)
         ):
             raise ExecutionUnsupportedError(
                 f"pipeline {pipeline.ref} does not output plan, manifest and embeddings"

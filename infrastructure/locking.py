@@ -88,10 +88,18 @@ def lock_path(root: Path, name: str) -> Path:
 class ExclusiveFileLock:
     """One exclusive lock on a persistent lock file. Not reentrant; not shareable."""
 
-    def __init__(self, path: Path, *, what: str, busy: Callable[[str], DomainError]) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        what: str,
+        busy: Callable[[str], DomainError],
+        file_mode: int = 0o644,
+    ) -> None:
         self._path = Path(path)
         self._what = what
         self._busy = busy
+        self._file_mode = file_mode  # for a new lock file; set exactly (umask-independent)
         self._fd: int | None = None
         self._key: tuple[int, int] | None = None
         self._owner: int | None = None
@@ -122,7 +130,8 @@ class ExclusiveFileLock:
                 fsync_path(directory.parent)
         flags = os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW
         try:
-            fd = os.open(self._path, flags | os.O_CREAT | os.O_EXCL, 0o644)
+            fd = os.open(self._path, flags | os.O_CREAT | os.O_EXCL, 0o600)
+            os.fchmod(fd, self._file_mode)
             fsync_path(directory)
             return fd
         except FileExistsError:
@@ -200,6 +209,69 @@ class ExclusiveFileLock:
             finally:
                 _close_quietly(fd)
 
+    # ---------------------------------------------------------- handoff (SPEC-009 Unit 004)
+    #
+    # A supervisor locks an attempt's liveness lock and a device's allocation lock, passes the
+    # descriptors to the worker it executes (`subprocess` `pass_fds`, no fork of Python state),
+    # then relinquishes its own copies *without unlocking*. The lock then lives exactly as long as
+    # the worker process (and any descriptor it shares the open file description with); the
+    # kernel releases it when the worker exits, also on SIGKILL. Acquiring such a lock is
+    # therefore proof that the worker has terminated, independent of pid reuse.
+
+    def descriptor(self) -> int:
+        """The locked descriptor, for `pass_fds` only. The caller keeps ownership."""
+        self.require_owner()
+        assert self._fd is not None
+        return self._fd
+
+    def relinquish(self) -> None:
+        """Close this process's descriptor without `LOCK_UN`, after a child inherited it. The
+        lock stays held through the child's descriptor; this process no longer holds it."""
+        self.require_owner()
+        with _mutex:
+            if self._key is not None and _held.get(self._key) is self:
+                del _held[self._key]
+            if self._finalizer is not None:
+                self._finalizer.detach()
+                self._finalizer = None
+            fd, self._fd = self._fd, None
+            assert fd is not None
+            _close_quietly(fd)
+
+    @classmethod
+    def adopt(
+        cls, fd: int, path: Path, *, what: str, busy: Callable[[str], DomainError]
+    ) -> ExclusiveFileLock:
+        """Take ownership of an inherited, already locked descriptor (the worker side of a
+        handoff). The descriptor must be the lock file at `path`; it is locked again on the same
+        open file description, which succeeds only if no *other* description holds the lock."""
+        lock = cls(path, what=what, busy=busy)
+        try:
+            info = os.fstat(fd)
+        except OSError:
+            raise StorageLockError(f"no inherited descriptor for {what}") from None
+        key = (info.st_dev, info.st_ino)
+        try:
+            now = os.stat(path, follow_symlinks=False)
+        except FileNotFoundError:
+            now = None
+        if now is None or not stat.S_ISREG(now.st_mode) or (now.st_dev, now.st_ino) != key:
+            raise StorageLockError(f"the inherited descriptor is not the lock file of {what}")
+        with _mutex:
+            if key in _held:
+                raise busy(f"{what} is already held by another holder in this process")
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                if exc.errno in _BUSY:
+                    raise busy(f"{what} is held by another process") from None
+                raise
+            os.set_inheritable(fd, False)
+            lock._fd, lock._key, lock._owner = fd, key, os.getpid()
+            _held[key] = lock
+            lock._finalizer = weakref.finalize(lock, _close_quietly, fd)
+        return lock
+
     def _forget_in_child(self) -> None:
         if self._finalizer is not None:
             self._finalizer.detach()  # its descriptor number may be reused in the child
@@ -219,3 +291,85 @@ class ExclusiveFileLock:
         tb: TracebackType | None,
     ) -> None:
         self.release()
+
+
+class SharedFileLock:
+    """A shared (`LOCK_SH`) lock on a persistent lock file, for many concurrent holders: workers
+    writing into one storage pool (SPEC-009 Unit 004, O-C5). An exclusive probe on the same file
+    fails while any shared holder lives, so a free probe proves that no writer remains. Not part
+    of the exclusive-holder registry; handed to workers like `ExclusiveFileLock`."""
+
+    def __init__(self, path: Path, *, what: str, file_mode: int = 0o644) -> None:
+        self._path = Path(path)
+        self._what = what
+        self._file_mode = file_mode
+        self._fd: int | None = None
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    def acquire(self) -> None:
+        if self._fd is not None:
+            raise StorageLockError(f"the shared lock on {self._what} is already acquired")
+        with storage_io("open lock file", self._path):
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            flags = os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW
+            try:
+                fd = os.open(self._path, flags | os.O_CREAT | os.O_EXCL, 0o600)
+                os.fchmod(fd, self._file_mode)
+            except FileExistsError:
+                fd = os.open(self._path, flags)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            _same_file(fd, self._path, self._what)
+        except BaseException:
+            _close_quietly(fd)
+            raise
+        self._fd = fd
+
+    def descriptor(self) -> int:
+        if self._fd is None:
+            raise StorageLockError(f"the shared lock on {self._what} is not held")
+        return self._fd
+
+    def relinquish(self) -> None:
+        """Close without unlocking: the worker that inherited the descriptor keeps it."""
+        fd, self._fd = self._fd, None
+        if fd is not None:
+            _close_quietly(fd)
+
+    def release(self) -> None:
+        fd, self._fd = self._fd, None
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                _close_quietly(fd)
+
+    @classmethod
+    def adopt(cls, fd: int, path: Path, *, what: str) -> SharedFileLock:
+        lock = cls(path, what=what)
+        _same_file(fd, path, what)
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        os.set_inheritable(fd, False)
+        lock._fd = fd
+        return lock
+
+
+def _same_file(fd: int, path: Path, what: str) -> None:
+    info = os.fstat(fd)
+    try:
+        now = os.stat(path, follow_symlinks=False)
+    except FileNotFoundError:
+        now = None
+    if (
+        now is None
+        or not stat.S_ISREG(now.st_mode)
+        or (now.st_dev, now.st_ino)
+        != (
+            info.st_dev,
+            info.st_ino,
+        )
+    ):
+        raise StorageLockError(f"the lock file of {what} was replaced or removed externally")

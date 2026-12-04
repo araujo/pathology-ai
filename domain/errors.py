@@ -587,3 +587,77 @@ class PilotSelectionError(CohortError):
     approved pilot partitions, or the test partition)."""
 
     code = "PILOT_SELECTION"
+
+
+# --------------------------------------------------------------- orchestration (SPEC-009 Unit 004)
+
+
+class StorageCapacityError(DomainError):
+    """Free space on the artifact filesystem is below the configured reserve. The worker stops
+    before writing or committing the next chunk; committed chunks are kept (Q-O6)."""
+
+    code = "STORAGE_CAPACITY"
+
+
+class DeviceAssignmentMismatchError(DomainError):
+    """The device a worker observes is not the slot it was assigned (physical UUID, device
+    kind or host). Detected before any work; the slot is quarantined (Q-O6)."""
+
+    code = "DEVICE_ASSIGNMENT_MISMATCH"
+
+
+class JobSpecError(DomainError, ValueError):
+    """A job specification, slide list or submission request is malformed or not allowed."""
+
+    code = "JOB_SPEC_INVALID"
+
+
+class JobInputIntegrityError(DomainError):
+    """A job input's bytes differ from the checksum bound at submission (Q-O7)."""
+
+    code = "JOB_INPUT_INTEGRITY"
+
+
+class JobCancelledError(DomainError):
+    """The job was cancelled; the worker stopped at a chunk boundary."""
+
+    code = "JOB_CANCELLED"
+
+
+class LedgerError(DomainError):
+    """The job ledger is malformed, of an unknown schema, or on an unsupported filesystem."""
+
+    code = "LEDGER_INVALID"
+
+
+class LedgerBusyError(DomainError):
+    """Another process owns the job ledger (a supervisor is running). Fail fast."""
+
+    code = "LEDGER_BUSY"
+
+
+class LedgerConflictError(DomainError):
+    """A compare-and-set ledger transition lost a race: the row is no longer in the expected
+    state. Nothing was written."""
+
+    code = "LEDGER_CONFLICT"
+
+
+class DeviceSlotBusyError(DomainError):
+    """A device's host-wide allocation lock is held (by another supervisor, ledger or worker)."""
+
+    code = "DEVICE_SLOT_BUSY"
+
+
+class AttemptOwnershipError(DomainError):
+    """It cannot be established whether an attempt's worker process is still running, or that
+    a process is that worker. Nothing is signalled, released or rescheduled (fail closed)."""
+
+    code = "ATTEMPT_OWNERSHIP_UNKNOWN"
+
+
+class DeviceLockNamespaceError(ResourceUnavailableError):
+    """The host-wide device-lock namespace is missing, not a real directory, or has ownership or
+    permissions unsafe for its mode (private or shared). Nothing is scheduled (fail closed)."""
+
+    code = "DEVICE_LOCK_NAMESPACE"

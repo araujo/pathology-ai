@@ -143,3 +143,9 @@ Accept with G9-ARCHITECTURE. Implementation (Unit 002) is accepted at G9-IDENTIT
 - `cuda:0` and `cuda:1` with equal profiles give equal v2 identities, tested on synthetic profiles here and on hardware in Unit 005.
 
 The review decisions Q9–Q11 are recorded in D8 and in SPEC-009 §17.
+
+## Implementation note — Unit 004 (2026-12-03)
+
+No decision of this ADR changes. Orchestration applies it as follows:
+- **Physical GPUs are identified by UUID.** UUIDs are normalized to `GPU-<lowercase uuid>`, so nvidia-smi and torch spellings compare equal. Slots, allocation locks, pins and device-assignment checks use UUIDs, never ordinals. A worker sees exactly one GPU, as `cuda:0`; the ordinal never enters an identity (D-ordinal rule unchanged).
+- **Q-N7 authorship, corrected (finding F-2).** A session refused for cross-device continuation is not authorship: neither its refusal record nor the STARTED record it wrote before the check counts (`domain.execution.authoring_records`). Without this, one refused attempt blocked every later resume on the authoring device. The refusal itself is unchanged.
