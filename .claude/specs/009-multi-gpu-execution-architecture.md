@@ -6,7 +6,7 @@
 - G9-IDENTITY: **APPROVED WITH CONDITIONS** (2026-12-01; conditions I-1 … I-11 in §12).
 - G9-NUMERICS: **APPROVED WITH CONDITIONS** (2026-12-03; conditions N-1 … N-12 in §12).
 - G9-ORCHESTRATION: **APPROVED WITH CONDITIONS** (2026-12-04; conditions O-G1 … O-G6 in §12), for the validated macOS CPU/MPS engineering environment.
-- Accepted: Units 001–004. Unit 004 is committed as `151304a` (accepted as the commit of record, Q-V13). Unit 005 (`.claude/specs/009-005-linux-multi-gpu-validation.md`) is split into 005-A (local safeguards and the executable hardware suite: **APPROVED WITH CONDITIONS 2026-12-04; C-A1 … C-A5 completed; committed locally**), 005-B (target-host inventory and execution) and 005-C (Linux and progressive validation) (**not authorized**). G9-GPU-VALIDATION is PENDING.
+- Accepted: Units 001–004. Unit 004 is committed as `151304a` (accepted as the commit of record, Q-V13). Unit 005 (`.claude/specs/009-005-linux-multi-gpu-validation.md`) is split into 005-A (local safeguards and the executable hardware suite: **APPROVED 2026-12-04; commit `d5f6f75`**), 005-B (target-host inventory and execution: **Tier 1 inventory AUTHORIZED**; deployment and Tier 2 runtime inventory not authorized) and 005-C (Linux and progressive validation; hardware certification) (**not authorized**). Q-V5 … Q-V17 decided (spec 009-005 §11.0b). G9-GPU-VALIDATION is PENDING.
 - **Multi-GPU execution: NO-GO.**
 **Priority:** P1
 **Dependencies:** SPEC-005 (embedding store), SPEC-006 (foundation-model runtime), SPEC-007 (MIL training and checkpoints), SPEC-008 (protocol values unchanged)
@@ -286,7 +286,7 @@ Full task: `.claude/prompts/009-001-storage-and-concurrency-safety.md`.
 
 ### Unit 005 — Linux and Multi-GPU Validation
 
-**Detailed design (proposed, 2026-12-04):** `.claude/specs/009-005-linux-multi-gpu-validation.md`. **Task:** `.claude/prompts/009-005-linux-multi-gpu-validation.md`. **Inventory:** `.claude/architecture/009-005-hardware-inventory-checklist.md`. **Runbook:** `.claude/architecture/009-agdx-deployment-runbook.md`. **Not authorized**; open questions Q-V1 … Q-V17 in the spec §11. The detailed design extends the outline below with the multi-user (O-G2), pidfd (O-G4), timing (O-G3) and input-integrity (O-G5) validation.
+**Detailed design (proposed, 2026-12-04):** `.claude/specs/009-005-linux-multi-gpu-validation.md`. **Task:** `.claude/prompts/009-005-linux-multi-gpu-validation.md`. **Inventory:** `.claude/architecture/009-005-hardware-inventory-checklist.md`. **Runbook:** `.claude/architecture/009-agdx-deployment-runbook.md`. 005-A approved (`d5f6f75`); 005-B Tier 1 inventory authorized; 005-B deployment, Tier 2 and 005-C not authorized. Decisions Q-V1 … Q-V19 in the spec §11 (none open). The detailed design extends the outline below with the multi-user (O-G2), pidfd (O-G4), timing (O-G3) and input-integrity (O-G5) validation.
 
 **Scope**
 - **Linux certification is mandatory (condition S-1):** the whole Unit 001 suite, including stress and hard-kill, on local ext4 or xfs.
@@ -344,7 +344,7 @@ Units 002 and 003 are ordered because the execution profile (Unit 002) defines t
 | G9-IDENTITY | Unit 002 (report 009-002) | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-12-01); CPU/MPS engineering and synthetic tests only |
 | G9-NUMERICS | Unit 003 (CPU/MPS verified; CUDA items blocked) | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-12-03); CPU/MPS engineering only |
 | G9-ORCHESTRATION | Unit 004 (report 009-004) | Architecture reviewer | **APPROVED WITH CONDITIONS** (2026-12-04); macOS CPU/MPS engineering environment; conditions O-G1 … O-G6 |
-| G9-GPU-VALIDATION | Unit 005 on NVIDIA hardware | Architecture reviewer | **PENDING**. Unit 005-A APPROVED WITH CONDITIONS (2026-12-04), C-A1 … C-A5 completed (report `009-005-A-implementation-report.md` §16–§18); 005-B/005-C not authorized; every hardware test blocked (none executed) |
+| G9-GPU-VALIDATION | Unit 005 on NVIDIA hardware | Architecture reviewer | **PENDING**. Unit 005-A APPROVED (2026-12-04; `d5f6f75`; report `009-005-A-implementation-report.md`). Unit 005-B Tier 1 inventory AUTHORIZED (2026-12-04; report `009-005-B-inventory-report.md`); 005-B deployment / Tier 2 and 005-C not authorized; every hardware test blocked (none executed) |
 
 **G9-STORAGE conditions (2026-11-29)**
 
@@ -449,6 +449,20 @@ Unit 004 is accepted for the validated macOS CPU/MPS engineering environment. O-
 | O-G4 | **Process signalling.** The residual macOS signalling race (no pidfd; 1 s start-token resolution) is an engineering-environment limitation. Linux pidfd ownership and signalling are validated on the target host | Unit 005 V13 |
 | O-G5 | **Scientific input integrity.** Every scientific input consumed by MIL is bound, and the extraction source cannot be bypassed through verification-to-consumption races | Residual **closed in Unit 005-A** (`infrastructure/source_binding.py`; A01–A10). Linux contract (C-A1, spec 009-005 §13): replacement isolated, in-place writes detected before commit/finalization, prevented for researchers by the required protected source namespace; Linux acceptance L01–L07 in Unit 005-C |
 | O-G6 | **Evidence retention.** The `a680a938…` baseline is accepted as evidence from 2026-12-03 on. It is not a reconstruction of the lost Unit 001 baseline. The explanation of the historical `cohort.yaml` discrepancy stays qualified, because the exact working draft cannot be recovered. The smoke pipeline is not rerun and historical evidence is not reconstructed | Verification record §1–§3 |
+
+**Unit 005-B decisions (TASK-009-005-B §2, 2026-12-04)**
+
+| # | Decision |
+|---|---|
+| Q-V5 | The proposed H1 tolerance bounds are preserved. An exceeded bound is a validation finding and prevents approval of the affected compatibility profile until resolved |
+| Q-V6 | Cross-GPU numerical equivalence is reported. Cross-device continuation remains prohibited unless approved through a separate ADR |
+| Q-V8 | Committed hardware evidence uses salted hashes and placeholders. Raw inventory and the private salt are never committed |
+| Q-V9 | Driver-difference refusal is accepted on unit-test evidence. The absence of real cross-driver validation is documented |
+| Q-V12 | MIG, vGPU and container-based execution are outside the Unit 005 certification scope |
+| Q-V14 | Performance is measured without arbitrary acceptance thresholds. Unexpected performance or resource behaviour is investigated |
+| Q-V15 | The fresh-process-per-job architecture is kept. Reusable workers are deferred until real performance measurements justify a separate proposal |
+| Q-V16 | WSI sources must reside on supported local filesystems. Remote source support is revisited in SPEC-010 |
+| Q-V17 | Power-loss durability remains a documented limitation |
 
 **Commit of record (2026-12-04).** The review asked for one local commit, *"SPEC-009: implement multi-worker orchestration and completion safeguards"*. On consolidation, Unit 004 was found already committed by the owner as `151304a` (*"Added infra specs"*, 2026-12-04) and pushed to `origin/main`.
 - The content of `151304a` passed the consolidation checks (Unit 004 report §15.2).

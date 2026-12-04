@@ -1,7 +1,8 @@
 # SPEC-009 Unit 005 — Linux and Multi-GPU Validation
 
-**Status:** **Unit 005-A APPROVED WITH CONDITIONS (2026-12-04); conditions C-A1 … C-A5 completed and consolidated in one local commit.** Units 005-B (target-host execution) and 005-C are **not authorized**. Hardware execution and real-UNI execution have not happened. Gate G9-GPU-VALIDATION is **PENDING**.
+**Status:** **Unit 005-A APPROVED (2026-12-04; commit `d5f6f75`).** Unit 005-B **Tier 1 inventory AUTHORIZED** (TASK-009-005-B); 005-B deployment and Tier 2 runtime inventory **not authorized**; Unit 005-C (hardware certification) **not authorized**. Q-V5, Q-V6, Q-V8, Q-V9, Q-V12, Q-V14 … Q-V17 decided (§11.0b). Hardware execution and real-UNI execution have not happened. Gate G9-GPU-VALIDATION is **PENDING**.
 **Unit 005-A report:** `.claude/reports/009-005-A-implementation-report.md` (TASK-009-005-A).
+**Unit 005-B report:** `.claude/reports/009-005-B-inventory-report.md` (TASK-009-005-B; Tier 1 inventory and deployment readiness).
 **Parent:** SPEC-009 §10, Unit 005 (all CUDA items; conditions S-1, S-8, I-1, I-2, N-1 … N-3, N-7, O-G1 … O-G5)
 **Depends on:** Units 001–004. G9-ORCHESTRATION was approved with conditions on 2026-12-04.
 **Task:** `.claude/prompts/009-005-linux-multi-gpu-validation.md` (TASK-009-005)
@@ -41,8 +42,9 @@ No production behaviour, policy, identity or numerical contract changes in Unit 
 | Several OS users on that host, using one operator-provisioned shared device-lock namespace | **Supported** (O-C4 / O-G2), to be validated here |
 | Several nodes (a cluster, or AGDX as several hosts) | **Unsupported.** Each host would be an independent installation with its own namespaces. There is no cross-host coordination, and nothing may be shared between hosts through a network filesystem |
 | Ledger, stores, checkpoints or lock namespaces on NFS, CIFS, Lustre, GPFS, BeeGFS or FUSE | **Unsupported**; refused by `infrastructure/filesystems.py` (network types and unknown types) |
-| WSI sources on network storage (read-only) | **Open** (Q-V16). Source re-checks rely on `ctime`/inode semantics, which network filesystems weaken |
-| MIG partitions (`MIG-…` UUIDs), vGPU | **Unsupported until assessed** (Q-V12). Inventory, UUID matching and profiles were designed for whole GPUs |
+| WSI sources on network storage (read-only) | **Unsupported** (Q-V16, decided 2026-12-04). WSI sources must reside on supported local filesystems. Source re-checks rely on `ctime`/inode semantics, which network filesystems weaken. Remote source support is revisited in SPEC-010 |
+| MIG partitions (`MIG-…` UUIDs), vGPU | **Outside the Unit 005 certification scope** (Q-V12, decided 2026-12-04). Inventory, UUID matching and profiles were designed for whole GPUs; the inventory records MIG/vGPU state only |
+| Container-based execution (supervisor or workers inside containers) | **Outside the Unit 005 certification scope** (Q-V12) |
 | Supervisor and workers in different PID namespaces (for example separate containers sharing one lock directory) | **Unsupported.** Start tokens and pidfd verification assume one PID namespace. `flock` would still coordinate, but ownership verification for signalling would not |
 | Coordination with applications that are not pathology-ai, or with deliberately non-participating processes | **Not claimed** (O-G2). Allocation locks are advisory |
 | A scheduler (Slurm, Kubernetes) on the host | **Not integrated.** If one exists, Unit 005 runs inside one allocation that grants whole GPUs to the validation user(s). The scheduler is recorded but not used (SPEC-009 §3) |
@@ -91,7 +93,7 @@ Unit 005 reports these two things separately and never lets one stand for the ot
 | **Computational compatibility** (`exact@2`) | Equal execution-profile digests: device kind, exact GPU model, compute capability, driver, CUDA, cuDNN, cuBLAS, torch, and the enforced settings | Bitwise numerical equality (I-8) |
 | **Hardware equivalence (measured)** | H4 / G2: the same inputs on two GPUs with equal profiles, outputs compared bitwise and reported | Anything about GPUs or profiles that were not measured. A single measurement does not authorize cross-device continuation (N-7, Q-N7) |
 
-**No relaxed numerical compatibility policy is introduced.** If H4 finds bitwise equality, Unit 005 reports it. Any policy that relies on it, such as cross-device continuation, needs a separate architecture decision (Q-V6). If H4 finds a difference, it is reported as a finding, and `exact@2` keeps protecting dataset mixing through the profile.
+**No relaxed numerical compatibility policy is introduced.** If H4 finds bitwise equality, Unit 005 reports it. Any policy that relies on it, such as cross-device continuation, needs a separate architecture decision (Q-V6, decided 2026-12-04: cross-GPU numerical equivalence is **reported**; cross-device continuation remains **prohibited** unless approved through a separate ADR). If H4 finds a difference, it is reported as a finding, and `exact@2` keeps protecting dataset mixing through the profile.
 
 ## 5. Inventory of the 17 currently blocked hardware tests
 
@@ -196,7 +198,7 @@ The real-time path still needs one test that uses no injected clock. That test k
 | Compute (estimate) | ViT-L/16 at 224 px ≈ 120 GFLOP per patch (forward). Strict FP32 without TF32, with the SDPA math backend, on an A100-class GPU: roughly 8–15 ms per patch; H100-class: roughly 3–6 ms. On the M4 Pro (MPS) the smoke run measured 28.5 ms per patch. **These are planning estimates; H8 measures them** |
 | Peak VRAM (estimate) | Weights 1.2 GB + activations at batch 32: roughly 4–8 GB per worker; measured in H8 |
 | Authorization | (1) An entry in `projects/spec009/hardware-validation-authorizations.yaml` (`purpose: engineering-hardware-validation`, `device_kinds: [cuda]`), committed by an approved architecture decision. (2) The owner's written authorization for the session, naming the host, date window, operator and tiers. (3) For tier C, the separate data-transfer authorization |
-| Numerical comparison | **Bitwise:** H2, H3, H5, H7 (SHA-256 or content digest; same GPU, same profile). **Tolerance:** H1 only, CUDA strict vs CPU on identical tiles. Per-row relative L2 and cosine against the proposed bounds, with the full distribution recorded and TF32-allowed reported alongside. **Measured:** H4 cross-GPU. A failed bound is a finding, never auto-calibrated (Q-V5) |
+| Numerical comparison | **Bitwise:** H2, H3, H5, H7 (SHA-256 or content digest; same GPU, same profile). **Tolerance:** H1 only, CUDA strict vs CPU on identical tiles. Per-row relative L2 and cosine against the proposed bounds, with the full distribution recorded and TF32-allowed reported alongside. **Measured:** H4 cross-GPU. The proposed H1 bounds are preserved (Q-V5, decided 2026-12-04). An exceeded bound is a validation finding, never auto-calibrated, and prevents approval of the affected compatibility profile until resolved |
 | Artifact retention | Stores, checkpoints and ledgers from validation are engineering artifacts that carry the engineering-validation limitation. They stay on the host under the run root until the reviewer closes G9-GPU-VALIDATION, and are then deleted by the operator under a recorded instruction. **Committed evidence holds only summaries:** counts, digests, distributions, timings and redacted environment. No embeddings, weights, tiles, checkpoints or WSI bytes |
 
 ## 8. Progressive GPU validation and resource estimate
@@ -224,7 +226,9 @@ The real-time path still needs one test that uses no injected clock. That test k
 | Scaling efficiency | `throughput(N) / (N × throughput(1))` |
 | Failure and recovery counts | Report: failure classes, retries, BUSY, incidents |
 
-**No thresholds** (Q-N8). These are measurements for the reviewer and for the Q-O2 reusable-worker decision.
+**No thresholds** (Q-N8; Q-V14, decided 2026-12-04). Performance is measured without arbitrary acceptance thresholds; unexpected performance or resource behaviour is investigated. The fresh-process-per-job architecture is kept (Q-V15); reusable workers are deferred until real measurements justify a separate proposal.
+
+**Reconciliation with the workload declarations (TASK-009-005-B §7).** The estimate below predates the executable catalog. The declared per-test maxima in `tests/hardware_support.CATALOG` sum to 29.25 GPU-hours and 616 slides, against campaign caps of 20 GPU-hours and 160 slides in the inactive proposal. The 005-B report §8 reconciles them; the caps are not changed until the reviewer decides.
 
 **Resource estimate** (planning; to be confirmed after the inventory)
 
@@ -244,8 +248,8 @@ The proposed AGDX installation and validation procedure is in `.claude/architect
 ## 10. Evidence and redaction
 
 - **Persisted in the repository.** Evidence goes under `.claude/reports/evidence/009-005-*/`: run summaries, digest tables, measurement CSVs and the inventory record. Gate evidence never lives only in a scratchpad or on the remote host (O-G6 rule).
-- **Redaction.** Hostnames, usernames, home paths and IP addresses are replaced with stable placeholders (`host-A`, `user-1`, `user-2`). GPU UUIDs are recorded as a salted short hash plus slot index unless the reviewer decides otherwise (Q-V8). The full mapping stays with the operator, outside the repository.
-- **Never committed.** Embeddings, weights, tiles, checkpoints, WSI bytes, tokens or credentials (for example a Hugging Face token).
+- **Redaction.** Hostnames, usernames, home paths and IP addresses are replaced with stable placeholders (`host-A`, `user-1`, `user-2`). GPU UUIDs are recorded as a salted short hash plus slot index (Q-V8, decided 2026-12-04). The full mapping stays with the operator, outside the repository.
+- **Never committed.** Embeddings, weights, tiles, checkpoints, WSI bytes, tokens or credentials (for example a Hugging Face token), **raw host inventory, or the private redaction salt** (Q-V8). Only sanitized inventory is supplied for architecture review.
 - **Untouched.** The smoke-E2E baseline `a680a938…` and the C2 binding `14fd2818…3039` live on the engineering host. Unit 005 re-verifies them there read-only at consolidation, and never reruns the smoke pipeline.
 
 ## 11. Open questions for architecture approval
@@ -272,7 +276,23 @@ Resolved at the 005-A review (2026-12-04):
 | C-A3 (Q-V19) | The five margin-based O-C2 tests are retired after equal-or-stronger coverage was shown (report §16 traceability); round A failure evidence preserved |
 | C-A5 | Blocked categories separated; campaign limits enforced (§15) |
 
-Still open, presented with alternatives in the 005-A report §17 (C-A4): Q-V5, Q-V6, Q-V8, Q-V9, Q-V12, Q-V14, Q-V15, Q-V16, Q-V17.
+### 11.0b Decisions recorded for Unit 005-B (TASK-009-005-B §2, 2026-12-04)
+
+The questions left open at the 005-A review (alternatives in the 005-A report §17, C-A4) are decided as follows. No earlier approved decision is reopened.
+
+| Decision | Resolution | Consequence for Unit 005 |
+|---|---|---|
+| Q-V5 | Preserve the proposed H1 numerical tolerance bounds (relative L2 median ≤ 1e-5, max ≤ 1e-4; cosine ≥ 0.99999) | An exceeded bound is a validation finding (`FINDING-TOLERANCE`) and prevents approval of the affected compatibility profile until resolved. No automatic calibration |
+| Q-V6 | Report cross-GPU numerical equivalence (H4 / B08, B14) | Cross-device continuation remains prohibited (`same-physical-device@1`, N-7) unless approved through a separate ADR |
+| Q-V8 | Salted hashes and placeholders in committed hardware evidence | Raw inventory and the private salt are never committed; they stay with the operator |
+| Q-V9 | Driver-difference refusal accepted on unit-test evidence (synthetic profiles) | The Unit 005 report states explicitly that no real cross-driver validation was performed |
+| Q-V12 | MIG, vGPU and container-based execution are outside the Unit 005 certification scope | The inventory records them; GPUs in MIG mode or vGPU are not scheduled |
+| Q-V14 | Performance is measured without arbitrary acceptance thresholds | Unexpected performance or resource behaviour is investigated and reported |
+| Q-V15 | The fresh-process-per-job architecture is kept | Reusable workers are deferred until real performance measurements justify a separate proposal |
+| Q-V16 | WSI sources must reside on supported local filesystems | Network or FUSE source paths are unsupported in Unit 005; remote source support is revisited in SPEC-010 |
+| Q-V17 | Power-loss durability remains a documented limitation | No power-loss testing on a shared server |
+
+No Q-V question remains open.
 
 ### 11.1 Original questions (planning, 2026-12-04)
 
@@ -303,7 +323,9 @@ Still open, presented with alternatives in the 005-A report §17 (C-A4): Q-V5, Q
 - V14 (S-1 Linux certification): full suite, stress and hard-kill green on ext4 or xfs.
 - B01–B17 executed where hardware allows, with results under §6.2. Rows without hardware stay BLOCKED BY HARDWARE, and the reviewer decides whether that blocks the gate.
 - V01–V13 executed (V15 if authorized). O-G2 is validated with two real OS accounts; O-G4 pidfd behaviour is recorded.
-- The progressive-stage measurements for the stages actually run.
+- B05 within the preserved H1 bounds for every compatibility profile proposed for approval; an exceeded bound blocks that profile (Q-V5).
+- The report states that driver-difference refusal is shown by unit tests only, with no real cross-driver validation (Q-V9), and that power-loss durability is untested (Q-V17).
+- The progressive-stage measurements for the stages actually run; stages without hardware stay explicitly unvalidated.
 - Regression: goldens reproduce on Linux (CPU); v1 artifacts verify; the default identity version is still 1.
 - The report `.claude/reports/009-005-linux-multi-gpu-validation.md`, with durable evidence (§10).
 - The "unverified" CUDA limitation is lifted only after the reviewer approves the gate (SPEC-009 §10). Even then, scientific CUDA execution needs its own authorization (N-6).
@@ -335,7 +357,7 @@ Still open, presented with alternatives in the 005-A report §17 (C-A4): Q-V5, Q
 - a writer through a **shared writable memory mapping** created before binding: Linux updates `ctime` on the first write fault after writeback, not on every store, so a store may become visible before the next timestamp update;
 - **coarse timestamps:** a write in the same timestamp tick as the previous `ctime` update is indistinguishable (kernels with multigrain timestamps reduce this);
 - **privileged actors** (root, clock changes, `ptrace` of the worker) are outside the model;
-- **network filesystems** (Q-V16).
+- **network filesystems** (Q-V16: unsupported as WSI source locations in Unit 005).
 
 All four are writes by someone who can write the source. §13.2 removes that ability from researchers.
 
@@ -383,4 +405,11 @@ Registry entries may carry a `campaign` mapping (`infrastructure/authorizations.
 | `BLOCKED BY DEPLOYMENT PREREQUISITES` | Evidence directory or redaction salt, second OS account, shared namespace, protected source root or the operator's UNI checkpoint missing |
 | **FAILED** | A named authorization that does not resolve or does not permit the operation, devices, revision or declared resources; any limit exceeded at run time; any acceptance criterion not met |
 
-None of these is a hardware validation result; each run prints the counts separately (`tests/conftest.py`). **Campaign limits are enforced:** cumulative GPU-seconds, slides, patches and storage plus each test's declared maxima are checked against the campaign before the test; every workload subprocess and stage drive is killed when the test's GPU-time allowance runs out; what was actually written (stores, rows, arrays, bytes) and the GPU time used are measured after the test, charged to the campaign ledger and fail the test when above its declaration. Synthetic MIL bags are counted apart from extracted slides.
+None of these is a hardware validation result; each run prints the counts separately (`tests/conftest.py`).
+
+**Precision of the enforcement claim (TASK-009-005-B §7).** The mechanism below has a preventive part and a retrospective part, and neither is a hard campaign-wide limit:
+- *Preventive:* the per-test admission check (cumulative charged usage + the test's declared maxima ≤ campaign caps), and the wall-clock timeout on scenario subprocesses and stage drives derived from the test's GPU-second allowance.
+- *Retrospective:* slides, patches and storage are measured after the test and fail it when above its declaration. They are not stopped while being written.
+- *Scope:* the ledger is `budget.json` in the evidence directory named by the invocation. It is not locked against concurrent pytest invocations and is not shared across evidence directories. GPU-seconds are wall time × GPUs held, not measured GPU utilisation. Work outside the hardware harness is not charged: manual `pathology-ai-orchestrate` runs (the production CLI checks only the authorization's validity window), the Tier 2 probe, the environment and the UNI checkpoint.
+
+The original 005-A wording follows unchanged. **Campaign limits are enforced:** cumulative GPU-seconds, slides, patches and storage plus each test's declared maxima are checked against the campaign before the test; every workload subprocess and stage drive is killed when the test's GPU-time allowance runs out; what was actually written (stores, rows, arrays, bytes) and the GPU time used are measured after the test, charged to the campaign ledger and fail the test when above its declaration. Synthetic MIL bags are counted apart from extracted slides.

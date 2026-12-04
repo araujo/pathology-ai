@@ -24,7 +24,7 @@
 | Inventory reviewed (Q-V1); the topology is one host, or each host is treated independently | §1 |
 | Registry authorization id, for example `hwval-YYYYMMDD-agdx` (Q-V2) | §6 |
 | Input tiers (A/B, or C as well) (Q-V7) | §5 |
-| Redaction policy (Q-V8) | §9 |
+| Redaction policy (Q-V8): **decided 2026-12-04**, salted hashes and placeholders; raw inventory and the salt never committed | §10 |
 | O-G5 fix (Q-V10) and O-G3 harness (Q-V11): implemented in Unit 005-A; to be accepted and committed | §7 |
 | Use of F-CZI-01 (SurGen-archive origin) as a tier C fixture (Q-V18); proposed: no | §5 |
 
@@ -263,4 +263,4 @@ Evidence is committed under `.claude/reports/evidence/009-005-*/` with the Unit 
 ## 11. Supported and unsupported configurations (unchanged by Unit 005-A)
 
 - **Supported:** one Linux host, N ≥ 1 whole NVIDIA GPUs, local ext4/xfs for run roots, stores, checkpoints and both lock namespaces (device locks and storage admission share the operator-provisioned namespace, O-G2).
-- **Unsupported:** multi-node execution; MIG or vGPU; writable run roots, stores or namespaces on network or FUSE filesystems; supervisors and workers in different PID namespaces. WSI sources on network storage stay open (Q-V16): the Linux source binding needs `/proc/self/fd` to resolve to the verified inode, which a network filesystem may not guarantee; such sources are refused as unverifiable if the check fails.
+- **Unsupported:** multi-node execution; MIG or vGPU; writable run roots, stores or namespaces on network or FUSE filesystems; supervisors and workers in different PID namespaces. WSI sources on network storage are unsupported (Q-V16, decided 2026-12-04; revisited in SPEC-010): sources must reside on supported local filesystems. Container-based execution is outside the Unit 005 certification scope (Q-V12).
