@@ -4,8 +4,8 @@
   submission is refused (`JOB_INPUT_INTEGRITY`); a change between verification and consumption
   cannot reach training (verified private copies); the WSI of an extraction job is re-checked at
   every chunk commit.
-- O-C2: `resources.wall_time_s` is enforced through the ordinary cancellation lifecycle, with a
-  persisted deadline, as a failure distinct from a user's cancellation.
+- O-C2: wall-time enforcement is tested in `test_orchestration_timeouts.py` (retired here in
+  Unit 005-A, C-A3).
 - O-C3: reconciliation accepts a finalized artifact only if it is bound to the job's complete
   scientific configuration; valid but scientifically mismatched artifacts are refused.
 """
@@ -14,12 +14,7 @@ from __future__ import annotations
 
 import csv
 import dataclasses
-import json
 import os
-import signal
-import socket
-import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -28,21 +23,16 @@ import pytest
 
 pytest.importorskip("torch", reason="optional extra pathology-ai[embedding]")
 
-from domain.orchestration import AttemptState, BlockReason, JobState  # noqa: E402
-from infrastructure.gpu_inventory import DeviceLocks  # noqa: E402
+from domain.orchestration import BlockReason, JobState  # noqa: E402
 from infrastructure.job_inputs import SNAPSHOT  # noqa: E402
-from infrastructure.ledger import JobLedger, open_reader  # noqa: E402
 from infrastructure.reconciliation import (  # noqa: E402
     FINALIZED,
     UNASSOCIATED,
     inspect_job_artifact,
 )
-from infrastructure.supervisor import deliver  # noqa: E402
 from tests.orchestration_support import (  # noqa: E402
     REPO_ROOT,
-    WORKER_COMMAND,
     Harness,
-    child_env,
     cpu_slots,
     definitions_root,
     drive,
@@ -52,8 +42,6 @@ from tests.orchestration_support import (  # noqa: E402
     store_state,
     write_slide,
 )
-
-WALL = "JOB_WALL_TIME_EXCEEDED"
 
 
 @pytest.fixture(scope="module")
@@ -239,202 +227,10 @@ def test_oc1_an_extraction_source_modified_during_the_run_fails(tmp_path: Path, 
 
 
 # --------------------------------------------------------------------------- O-C2
-
-
-def test_oc2_wall_time_is_a_failure_distinct_from_cancellation(tmp_path: Path, defs: Any) -> None:
-    h = Harness(tmp_path, defs)
-    h.faults({"slide-t": ["slow:1.5"], "slide-u": ["slow:0.6"]})
-    sup = h.supervisor(grace=5.0)
-    try:
-        # Margins: worker start-up (torch import) takes seconds under load; the deadline must
-        # fall after the first chunk commit and long before the run would finish.
-        timed, _ = sup.ledger.submit(h.job("slide-t", wall_time_s=8.0))
-        drive(sup, lambda: sup.ledger.job(timed).state in (JobState.FAILED, JobState.SUCCEEDED))
-        job = sup.ledger.job(timed)
-        assert (job.state, job.error_code, job.cancel_reason) == (JobState.FAILED, WALL, "timeout")
-        (attempt,) = sup.ledger.attempts(timed)
-        assert attempt.deadline is not None and attempt.started is not None
-        assert attempt.deadline == pytest.approx(attempt.started + 8.0, abs=0.5)
-        assert attempt.ended is not None and attempt.ended >= attempt.deadline
-        kinds = _kinds(sup, timed)
-        assert kinds.index("wall-time-exceeded") < kinds.index("sigterm-sent")
-        assert (attempt.outcome, attempt.error_code) == ("cancelled", "JOB_CANCELLED")
-        state, committed = store_state(h.stores, str(job.artifact_identity))
-        assert state == "interrupted" and committed >= 1  # committed chunks are kept
-        assert sup.ledger.reservations() == []
-        # A user's cancellation of the same kind of run stays a cancellation.
-        user, _ = sup.ledger.submit(h.job("slide-u", seed=3))
-        drive(sup, lambda: _beats(sup, user) >= 1)
-        deliver(h.run, {"kind": "cancel", "job_id": user})
-        drive(sup, lambda: sup.ledger.job(user).state is JobState.CANCELLED)
-        assert sup.ledger.job(user).cancel_reason == "user"
-        assert sup.ledger.job(user).error_code is None
-    finally:
-        sup.ledger.close()
-
-
-@pytest.mark.hardkill
-def test_oc2_a_worker_ignoring_sigterm_is_killed_and_resources_follow_termination(
-    tmp_path: Path, defs: Any
-) -> None:
-    h = Harness(tmp_path, defs)
-    h.faults({"slide-h": ["hang-after-commit:1"]})
-    sup = h.supervisor(grace=2.0)
-    locks = DeviceLocks(h.locks, h.run)
-    try:
-        job_id, _ = sup.ledger.submit(h.job("slide-h", wall_time_s=8.0))  # after the 1st commit
-        drive(sup, lambda: "sigterm-sent" in _kinds(sup, job_id))
-        (attempt,) = sup.ledger.attempts(job_id)
-        assert attempt.pid is not None
-        # Between SIGTERM and SIGKILL the worker lives: its device and reservation stay held.
-        assert not locks.free(cpu_slots(1)[0])
-        assert len(sup.ledger.reservations()) == 1
-        assert sup.ledger.job(job_id).state is JobState.CANCELLING
-        drive(sup, lambda: sup.ledger.job(job_id).state is JobState.FAILED)
-        (attempt,) = sup.ledger.attempts(job_id)
-        assert attempt.signal == signal.SIGKILL and sup.ledger.job(job_id).error_code == WALL
-        kinds = _kinds(sup, job_id)
-        assert kinds.index("sigterm-sent") < kinds.index("sigkill-sent")
-        assert sup.ledger.reservations() == [] and locks.free(cpu_slots(1)[0])
-    finally:
-        sup.ledger.close()
-
-
-@pytest.mark.hardkill
-def test_oc2_a_timeout_after_publication_keeps_the_valid_artifact(
-    tmp_path: Path, defs: Any
-) -> None:
-    """The publication race: the artifact is finalized just before the deadline acts."""
-    h = Harness(tmp_path, defs)
-    h.faults({"slide-p": ["hang-after-finalize"]})
-    sup = h.supervisor(grace=1.0)
-    try:
-        job_id, _ = sup.ledger.submit(h.job("slide-p", wall_time_s=14.0))  # after finalize
-        drive(sup, lambda: sup.ledger.job(job_id).state in (JobState.SUCCEEDED, JobState.FAILED))
-        job = sup.ledger.job(job_id)
-        assert job.state is JobState.SUCCEEDED, job.error_detail
-        assert job.cancel_reason == "timeout" and job.artifact_evidence["source"] == (
-            "reconciliation"
-        )
-        ended = [e for e in sup.ledger.events(job_id) if e.kind == "attempt-ended"][-1]
-        assert ended.payload["reason"] == "timeout"
-        assert store_state(h.stores, str(job.artifact_identity))[0] == "finalized"
-    finally:
-        sup.ledger.close()
-
-
-_SUPERVISE = """
-import json, sys
-from pathlib import Path
-from bootstrap import build_supervisor
-from domain.orchestration import DeviceClass, StorageReserve, host_slot
-cfg = json.loads(sys.argv[1])
-sup = build_supervisor(Path(cfg["run"]), slots=(host_slot(DeviceClass.CPU, 0, cfg["host"]),),
-                       root=Path(cfg["root"]), launcher=tuple(cfg["launcher"]),
-                       reserve=StorageReserve(0, 0.0), poll_s=0.1, cancel_grace_s=1.0,
-                       device_lock_directory=Path(cfg["locks"]), extra_env=cfg["env"])
-print("SUPERVISING", flush=True)
-sup.run(max_seconds=600)
-"""
-
-
-def _orphan(h: Harness, spec: Any) -> Any:
-    """Submit `spec`, run it under an external supervisor, SIGKILL the supervisor once the
-    worker runs: the worker becomes an orphan of this ledger."""
-    with JobLedger.open_owner(h.run) as ledger:
-        job_id, _ = ledger.submit(spec)
-    cfg = {
-        "run": str(h.run),
-        "root": str(h.root),
-        "locks": str(h.locks),
-        "env": h.env,
-        "launcher": list(WORKER_COMMAND),
-        "host": socket.gethostname(),
-    }
-    proc = subprocess.Popen(
-        [sys.executable, "-c", _SUPERVISE, json.dumps(cfg)],
-        cwd=REPO_ROOT,
-        env=child_env(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    assert proc.stdout is not None and proc.stdout.readline().strip() == "SUPERVISING"
-    deadline = time.time() + 120
-    while time.time() < deadline:
-        reader = open_reader(h.run)
-        try:
-            running = reader.attempts(job_id, (AttemptState.RUNNING,))
-            if running and running[0].progress.get("heartbeats", 0) >= 1:
-                os.kill(proc.pid, signal.SIGKILL)
-                proc.communicate(timeout=30)
-                return job_id, running[0]
-        finally:
-            reader.close()
-        time.sleep(0.1)
-    raise AssertionError("the worker never ran")
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-@pytest.mark.hardkill
-def test_oc2_the_persisted_deadline_survives_a_supervisor_restart(
-    tmp_path: Path, defs: Any
-) -> None:
-    h = Harness(tmp_path, defs)
-    h.faults({"slide-r": ["slow:1.5"]})
-    job_id, attempt = _orphan(h, h.job("slide-r", wall_time_s=8.0))
-    while time.time() < attempt.deadline + 0.5:  # the deadline passes with no supervisor
-        time.sleep(0.1)
-    sup = h.supervisor(grace=1.0)
-    try:
-        assert sup.ledger.attempt(attempt.attempt_id).deadline == attempt.deadline  # persisted
-        sup.run(max_seconds=120)
-        job = sup.ledger.job(job_id)
-        assert (job.state, job.error_code) == (JobState.FAILED, WALL)
-        kinds = _kinds(sup, job_id)
-        assert {"adopted-live-attempt", "wall-time-exceeded", "sigterm-sent"} <= set(kinds)
-        assert len(sup.ledger.attempts(job_id)) == 1  # never rescheduled
-    finally:
-        sup.ledger.close()
-
-
-@pytest.mark.hardkill
-def test_oc2_a_timeout_never_signals_a_process_of_unverifiable_ownership(
-    tmp_path: Path, defs: Any
-) -> None:
-    h = Harness(tmp_path, defs)
-    h.faults({"slide-o": ["slow:1.5"]})
-    job_id, attempt = _orphan(h, h.job("slide-o", wall_time_s=8.0))
-    while time.time() < attempt.deadline + 0.2:  # the deadline passes with no supervisor
-        time.sleep(0.1)
-    sup = h.supervisor(grace=0.5)
-    try:
-        with sup.ledger._write() as c:
-            c.execute(
-                "UPDATE attempts SET start_token = 'stale' WHERE attempt_id = ?",
-                (attempt.attempt_id,),
-            )
-        sup.reconcile()
-        for _ in range(10):
-            sup.step()
-            time.sleep(0.1)
-        kinds = _kinds(sup, job_id)
-        assert "wall-time-exceeded" in kinds and "ownership-unknown" in kinds
-        assert "sigterm-sent" not in kinds and "sigkill-sent" not in kinds
-        assert attempt.pid is not None and _alive(attempt.pid)
-        assert sup.ledger.job(job_id).state is JobState.CANCELLING  # resources stay held
-        assert len(sup.ledger.reservations()) == 1
-        drive(sup, lambda: sup.ledger.job(job_id).state in (JobState.SUCCEEDED, JobState.FAILED))
-        assert len(sup.ledger.attempts(job_id)) == 1
-    finally:
-        sup.ledger.close()
+# The five wall-clock-margin O-C2 tests were retired in Unit 005-A (review condition C-A3). Their
+# coverage moved to `test_orchestration_timeouts.py` (B-T01–B-T11, injected clock and barriers,
+# real worker and supervisor processes). Old-to-new traceability: Unit 005-A report §16. Their
+# round A failure evidence stays in `.claude/reports/evidence/009-004-completion/roundA-*.txt`.
 
 
 # --------------------------------------------------------------------------- O-C3
@@ -574,7 +370,15 @@ def test_oc3_reconciliation_refuses_a_mismatched_artifact_end_to_end(
     sup = h.supervisor()
     try:
         job_id, _ = sup.ledger.submit(spec)
-        drive(sup, lambda: _beats(sup, job_id) >= 3)
+        drive(sup, lambda: sup.ledger.job(job_id).artifact_identity is not None)
+        # Unit 005-A: replaced only once the store is finalized. A replacement while the worker
+        # still runs is now refused by the worker itself before finalization (JOB_INPUT_INTEGRITY,
+        # tests/integration/test_orchestration_source_integrity.py), not by reconciliation.
+        identity = str(sup.ledger.job(job_id).artifact_identity)
+        deadline = time.time() + 240
+        while store_state(h.stores, identity)[0] != "finalized":
+            assert time.time() < deadline, "the store was never finalized"
+            time.sleep(0.05)
         write_slide(Path(spec.operational.locator), "slide-e", seed=77)  # replaced
         sup.run(max_seconds=300)
         job = sup.ledger.job(job_id)

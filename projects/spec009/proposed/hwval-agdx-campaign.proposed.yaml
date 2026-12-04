@@ -1,0 +1,81 @@
+# SPEC-009 Unit 005-A, work package D (Q-V2): PROPOSED engineering hardware-validation
+# authorization for the AGDX campaign. STATUS: PROPOSED — INACTIVE.
+#
+# This file is NOT the registry. `infrastructure/authorizations.py` reads only
+# `projects/spec009/hardware-validation-authorizations.yaml`, whose list stays empty. Nothing in
+# this file authorizes anything until an approved architecture decision copies `entry` into the
+# registry, with every `<TO BE SET AT APPROVAL>` value replaced, in a reviewed commit.
+#
+# What activation would permit: engineering validation of the framework on CUDA, under
+# strict-fp32@1 (identity version 2) only, on synthetic tiles, synthetic slides, synthetic cohorts
+# and the two public fixture WSIs listed below (engineering fixtures only; independent outputs). It never permits production CUDA, scientific cohort
+# extraction or training, SurGen retraining, or any change of numerical policy (N-6).
+#
+# Synthetic inputs (tiles, slides, cohorts) are generated deterministically by the test code at the
+# bound `code_revision`; the revision is their identity. Only file inputs are listed as fixtures.
+status: proposed-inactive
+proposed_on: 2026-12-04
+proposed_by: SPEC-009 Unit 005-A implementation (for architecture review)
+activation_requires:
+  - architecture approval of G9-GPU-VALIDATION session scheduling (Unit 005-B authorization)
+  - the reviewed Tier 1 inventory (Q-V1): GPU models and salted UUID hashes below
+  - the approved code revision (the commit that contains Unit 005-A)
+  - the owner's written session authorization naming host placeholder, dates and operator
+  - for the UNI tier: the operator's own accepted gated access to MahmoodLab/UNI (CC-BY-NC-ND-4.0)
+  - for the fixture WSI tier: the separate transfer authorization (Q-V7)
+entry:
+  id: hwval-<YYYYMMDD>-agdx
+  purpose: engineering-hardware-validation
+  device_kinds: [cuda]
+  approved_by: <TO BE SET AT APPROVAL>
+  approved_on: <TO BE SET AT APPROVAL>
+  reference: SPEC-009 Unit 005 (spec 009-005; TASK-009-005-A §7); G9-GPU-VALIDATION campaign
+  campaign:
+    id: hwval-<YYYYMMDD>-agdx
+    code_revision: <TO BE SET AT APPROVAL>  # full 40-character commit id
+    valid_from: <TO BE SET AT APPROVAL>
+    valid_until: <TO BE SET AT APPROVAL>  # proposed: at most 14 days after valid_from
+    execution_profiles: [strict-fp32@1]
+    devices:
+      models: [<TO BE SET FROM THE TIER 1 INVENTORY>]  # exact `nvidia-smi --query-gpu=name`
+      uuid_hashes: [<TO BE SET FROM THE TIER 1 INVENTORY>]  # salted short hashes (spec §10)
+      max_gpus: 16  # an upper bound; the matrix runs only on the free GPUs actually present
+    fixtures:  # at most two real WSI fixtures (C-A2); nothing else is downloaded
+      - id: F-SVS-01  # OpenSlide CMU-1-Small-Region.svs; tier C (Q-V7)
+        sha256: ed92d5a9f2e86df67640d6f92ce3e231419ce127131697fbbce42ad5e002c8a7
+        size_bytes: 1938955
+        license: CC0-1.0
+      # F-CZI-01: S-BIAD1285 SR1482_40X_HE_T198_01.czi, the existing reader-conformance fixture
+      # from the SurGen archive. Approved (C-A2, Q-V18) EXCLUSIVELY as an engineering fixture: no
+      # label is attached, no SurGen artifact is read or modified, no SurGen model is retrained;
+      # outputs go to independent engineering output roots under the campaign run root.
+      - id: F-CZI-01
+        sha256: 8634d0551cb7c137ef9dc87f50a69f71a261c3e7817fc6a56aa8e329a13e8be4
+        size_bytes: 77963616
+        license: CC-BY-4.0
+    encoder_checkpoint:
+      model: uni
+      version: mass100k.b55a5ec
+      sha256: 56ef09b44a25dc5c7eedc55551b3d47bcd17659a7a33837cf9abc9ec4e2ffb40
+      size_bytes: 1213527781
+    operations:
+      - runtime-inventory
+      - fixture-encoder-inference
+      - uni-inference
+      - mil-training-synthetic
+      - orchestration
+      - performance-measurement
+    limits:
+      max_slides: 160  # synthetic slides across all stages (4 x 16 x 2) plus 2 fixture slides
+      max_patches_per_slide: 1024
+      max_patches_total: 200000
+      max_gpu_hours: 20  # spec 009-005 §8 upper bound
+      max_storage_gib: 25  # spec 009-005 §8 (environment, checkpoint, stores, ledgers, stress)
+    retention: >-
+      Stores, checkpoints, ledgers and logs stay on the validation host under the run root until
+      the reviewer closes G9-GPU-VALIDATION, then the operator deletes them under a recorded
+      instruction. They carry the engineering-validation limitation and are never used as
+      scientific artifacts. Only redacted summaries (counts, digests, distributions, timings,
+      environment) are committed under .claude/reports/evidence/009-005-*/. No embeddings,
+      weights, tiles, checkpoints or WSI bytes are ever committed.
+    scientific_training: false

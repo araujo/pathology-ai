@@ -1,6 +1,6 @@
 # SPEC-009 Unit 004 — Multi-Worker Orchestration
 
-**Status:** Implementation authorized with conditions (2026-12-03; Q-O1 … Q-O8 answered in §12) and **implemented** (uncommitted; report `.claude/reports/009-004-multi-worker-orchestration.md`). Gate G9-ORCHESTRATION is **PENDING**. CPU/MPS orchestration is engineering-only (Q-O8); real NVIDIA tests are BLOCKED BY HARDWARE (Unit 005).
+**Status:** Implementation authorized with conditions (2026-12-03; Q-O1 … Q-O8 answered in §12) and **implemented** (committed as `151304a`; report `.claude/reports/009-004-multi-worker-orchestration.md`). Gate G9-ORCHESTRATION **APPROVED WITH CONDITIONS** (2026-12-04; O-G1 … O-G6 in SPEC-009 §12). CPU/MPS orchestration is engineering-only (Q-O8); real NVIDIA tests are BLOCKED BY HARDWARE (Unit 005).
 **Parent:** SPEC-009 §10, Unit 004 (gap G9, conditions S-6, I-9, N-10 … N-12)
 **Depends on:**
 - Unit 001: store locks, experiment claims, staged publication, typed I/O;

@@ -1,0 +1,3 @@
+# Unit 005-A stress + hard-kill, run 2 (PATHOLOGY_AI_STRESS_TRIALS=100; authoritative) — host paths redacted
+234 passed, 1298 deselected in 937.81s (0:15:37)
+exit=0

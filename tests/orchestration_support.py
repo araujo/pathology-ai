@@ -223,6 +223,7 @@ def mil_job(
     device: DeviceClass = DeviceClass.CPU,
     retry: RetryPolicy = FAST_RETRY,
     inputs: tuple[tuple[str, str], ...] | None = None,
+    authorization: str | None = None,
 ) -> JobSpec:
     """Inputs are bound from the files unless given (placeholders bind a dummy label table)."""
     from infrastructure.job_inputs import bind_mil_inputs
@@ -245,10 +246,49 @@ def mil_job(
         ),
         compute=ComputeRequest(device),
         resources=ResourceRequest(disk_bytes=2**20),
-        authorization=None,
+        authorization=authorization,
         requires=tuple(sorted(requires)),
         operational=Operational(locator=str(config), retry=retry),
     )
+
+
+def mil_config(
+    directory: Path, stores: Mapping[str, str], *, device: str = "cpu", flip: bool = False
+) -> Path:
+    """A `mil-experiment-config/2` (strict-fp32@1) over `stores` with an external split (two
+    training slides, the rest validation), training on `device`; `flip` swaps the labels."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with open(directory / "labels.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(
+            [
+                "slide_id",
+                "store_id",
+                "label",
+                "group_id",
+                "cohort",
+                "site",
+                "status",
+                "status_reason",
+            ]
+        )
+        for i, (slide, store) in enumerate(sorted(stores.items())):
+            label = ("negative", "positive")[(i + int(flip)) % 2]
+            w.writerow([slide, store, label, slide, "synthetic", "site-1", "eligible", ""])
+    with open(directory / "split.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["slide_id", "partition"])
+        for i, slide in enumerate(sorted(stores)):
+            w.writerow([slide, "train" if i < 2 else "validation"])
+    text = (REPO_ROOT / "projects/examples/spec009/mil-v2-cpu.yaml").read_text()
+    text = text.replace(
+        "  strategy: group-stratified@1\n  seed: 7\n"
+        "  fractions: {train: 0.6, validation: 0.2, test: 0.2}\n",
+        "  strategy: external@1\n  file: split.csv\n",
+    ).replace("  device: cpu\n", f"  device: {device}\n")
+    config = directory / "mil.yaml"
+    config.write_text(text)
+    return config
 
 
 def write_faults(run: Path, faults: Mapping[str, Sequence[str]]) -> None:
@@ -321,6 +361,7 @@ class Harness:
         lease: float = 300.0,
         threads: int = 1,
         pool_directory: Path | None = None,
+        clock: Any = None,
     ) -> Any:
         from bootstrap import build_supervisor
 
@@ -338,7 +379,12 @@ class Harness:
             extra_env=self.env,
             image_backends=synthetic_backends,
             storage_pool_directory=pool_directory,
+            clock=clock,
         )
+
+    def attempt_dir(self, ledger: Any, job_id: str) -> Path:
+        (attempt,) = ledger.attempts(job_id)[-1:]
+        return Path(attempt.attempt_dir)
 
     def slide(self, image_id: str, seed: int = 7) -> tuple[Path, str]:
         path = self.tmp / f"{image_id}.slide"
@@ -379,6 +425,33 @@ class Harness:
                 }
             )
         )
+
+
+class SteppedClock:
+    """A controllable clock (Unit 005-A, O-G3): real time plus an offset that only the test
+    advances. Deadlines, grace periods and leases are crossed by `advance`, never by sleeping."""
+
+    def __init__(self) -> None:
+        self.offset = 0.0
+
+    def __call__(self) -> float:
+        import time
+
+        return time.time() + self.offset
+
+    def advance(self, seconds: float) -> None:
+        self.offset += seconds
+
+
+def wait_for(path: Path, timeout: float = 240.0) -> None:
+    """Block until `path` exists (a worker barrier was reached), or fail."""
+    import time
+
+    deadline = time.time() + timeout
+    while not path.exists():
+        if time.time() > deadline:
+            raise AssertionError(f"{path.name} never appeared")
+        time.sleep(0.02)
 
 
 def drive(supervisor: Any, until: Any, timeout: float = 240.0, interval: float = 0.1) -> None:

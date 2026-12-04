@@ -410,9 +410,11 @@ class ExtractionWorkload:
             runner=platform.runner,
             stores=lambda out: NumpyEmbeddingStoreProvider(out, observer=hooks),
         )
-        source = ImageSource(
-            ImageId(work.image_id), Path(job.operational.locator), KNOWN_MODALITIES["wsi"]
-        )
+        # The reader opens only the worker's bound view of the verified bytes, never the job's
+        # path (Unit 005-A, Q-V10). The path never enters an identity or provenance.
+        if hooks.source_path is None:
+            raise JobSpecError("orchestrated extraction reads only a bound view of its source")
+        source = ImageSource(ImageId(work.image_id), hooks.source_path, KNOWN_MODALITIES["wsi"])
         outcome = service.run(
             source,
             pipeline,
@@ -662,8 +664,13 @@ def build_supervisor(
     image_backends: Callable[[], ImageBackendRegistry] | None = None,
     device_lock_mode: str | None = None,
     storage_pool_directory: Path | None = None,
+    clock: Callable[[], float] | None = None,
 ) -> Supervisor:
-    """Own the ledger (fail fast if another supervisor does) and compose the supervisor."""
+    """Own the ledger (fail fast if another supervisor does) and compose the supervisor.
+
+    `clock` (default `time.time`) drives both the ledger's timestamps and the supervisor's
+    deadlines, leases and timers. Tests inject a controllable clock (Unit 005-A, O-G3);
+    production never passes one."""
     from infrastructure.gpu_inventory import (
         DeviceLockMode,
         DeviceLocks,
@@ -680,7 +687,10 @@ def build_supervisor(
         ),
         **(extra_env or {}),
     }
-    ledger = JobLedger.open_owner(run_root)
+    import time
+
+    now = clock or time.time
+    ledger = JobLedger.open_owner(run_root, clock=now)
     try:
         config = SupervisorConfig(
             run_root=Path(run_root),
@@ -702,6 +712,7 @@ def build_supervisor(
             cancel_grace_s=cancel_grace_s,
             worker_cwd=_MODULE_DIR,
             extra_env=env,
+            clock=now,
         )
         return Supervisor(ledger, config)
     except BaseException:

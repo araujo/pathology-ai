@@ -12,13 +12,17 @@ A worker is executed by the supervisor (never forked from it) with:
 2. Verify the physical device inside the worker: the observed device must be the assigned slot
    (GPU UUID, device kind, host). A mismatch stops the worker before any work
    (`DEVICE_ASSIGNMENT_MISMATCH`).
-3. Verify input integrity: the source bytes must match the checksum bound at submission.
+3. Verify input integrity: bind a private view of the source and verify that it carries the
+   checksum bound at submission (`infrastructure.source_binding`). The reader opens only that
+   view, never the job's path (Unit 005-A, Q-V10).
 4. Run the one workload of this process inside the numerical context (Unit 003).
 5. Publish one result document. The process then exits and is never reused, contaminated or not.
 
 **Chunk boundaries (extraction).** Before each chunk is written and committed the worker checks
 free space against the reserve (`STORAGE_CAPACITY`, nothing written), and before writing a new
-chunk it honours a pending cancellation (SIGTERM; `JOB_CANCELLED`). Committed chunks are kept:
+chunk it honours a pending cancellation (SIGTERM; `JOB_CANCELLED`). Before each chunk commit and
+before the store is finalized the bound source is re-checked (`JOB_INPUT_INTEGRITY`: nothing is
+committed or finalized from a changed source). Committed chunks are kept:
 a later attempt resumes them on the same physical device (Q-N7). MIL training has no partial
 state worth keeping (N-8), so SIGTERM keeps its default action there; staged publication makes
 that as safe as SIGKILL (Unit 001).
@@ -27,7 +31,6 @@ that as safe as SIGKILL (Unit 001).
 from __future__ import annotations
 
 import errno
-import hashlib
 import os
 import signal
 import sys
@@ -48,7 +51,6 @@ from domain.errors import (
 )
 from domain.orchestration import (
     ACCELERATOR_OOM,
-    INPUT_UNAVAILABLE,
     WORKER_EXCEPTION,
     DeviceClass,
     ExtractionWork,
@@ -60,6 +62,7 @@ from domain.orchestration import (
 from infrastructure.attempts import ProgressWriter, read_assignment, write_result
 from infrastructure.filesystems import allocated_bytes, capacity
 from infrastructure.locking import ExclusiveFileLock, SharedFileLock
+from infrastructure.source_binding import BoundSource, bind_source
 from infrastructure.worker_processes import AttemptAliveError
 
 WORKER_ID_ENV = "PATHOLOGY_AI_WORKER_ID"
@@ -83,7 +86,7 @@ class WorkloadHooks:
         reserve_floor: int,
         cancelled: threading.Event,
         workspace: Path,
-        source_check: Callable[[], None] | None = None,
+        source: BoundSource | None = None,
     ) -> None:
         self._progress = progress
         self._root = output_root
@@ -91,7 +94,12 @@ class WorkloadHooks:
         self._cancelled = cancelled
         self._announced: set[str] = set()
         self.workspace = workspace  # the attempt directory: private to this worker
-        self._source_check = source_check
+        self._source = source
+
+    @property
+    def source_path(self) -> Path | None:
+        """The bound view of the verified source: the only path a reader may open."""
+        return None if self._source is None else self._source.reader_path
 
     @property
     def announced(self) -> frozenset[str]:
@@ -117,9 +125,13 @@ class WorkloadHooks:
         self._capacity(f"writing chunk {index}")
 
     def before_commit(self, store_id: str, index: int) -> None:
-        if self._source_check is not None:
-            self._source_check()  # the verified source must still be the one being read
+        if self._source is not None:
+            self._source.check()  # the verified bytes must still be the ones being read
         self._capacity(f"committing chunk {index}")
+
+    def before_finalize(self, store_id: str) -> None:
+        if self._source is not None:
+            self._source.check()  # nothing is finalized from a changed source
 
     def committed(self, store_id: str, index: int, chunk_count: int, directory: Path) -> None:
         self._progress.write(
@@ -162,47 +174,13 @@ def _slot(doc: Mapping[str, Any]) -> Slot:
     )
 
 
-def _stat_identity(st: os.stat_result) -> tuple[int, int, int, int, int]:
-    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-
-
-def verify_source(job: JobSpec) -> Callable[[], None]:
-    """Verify the bound SHA-256 of the WSI, and return a cheap check that it is still the same
-    file, unmodified (device, inode, size, mtime and ctime as hashed). WSIs are too large to
-    snapshot; the check runs before every chunk commit and once more after the run, so a source
-    replaced or modified during extraction fails the job (`JOB_INPUT_INTEGRITY`)."""
+def verify_source(job: JobSpec, workspace: Path) -> BoundSource:
+    """Bind the job's WSI to a private view of its verified bytes (`source_binding`)."""
     work = job.work
     assert isinstance(work, ExtractionWork)
-    path = Path(job.operational.locator)
-    h = hashlib.sha256()
-    try:
-        with open(path, "rb") as f:
-            before = _stat_identity(os.fstat(f.fileno()))
-            for block in iter(lambda: f.read(1 << 20), b""):
-                h.update(block)
-            after = _stat_identity(os.fstat(f.fileno()))
-    except OSError as exc:
-        raise _InputUnavailable(f"the source of {work.image_id} cannot be read: {exc}") from None
-    if h.hexdigest() != work.source_sha256 or before != after:
-        raise JobInputIntegrityError(
-            f"the source bytes of {work.image_id} differ from the checksum bound at submission"
-        )
-
-    def unchanged() -> None:
-        try:
-            now = _stat_identity(os.stat(path))
-        except OSError:
-            now = None
-        if now != before:
-            raise JobInputIntegrityError(
-                f"the source of {work.image_id} was replaced or modified during the run"
-            )
-
-    return unchanged
-
-
-class _InputUnavailable(DomainError):
-    code = INPUT_UNAVAILABLE
+    return bind_source(
+        Path(job.operational.locator), work.source_sha256, workspace, what=work.image_id
+    )
 
 
 def _error_fields(exc: BaseException) -> dict[str, Any]:
@@ -244,7 +222,7 @@ def run_worker(attempt_dir: Path, runtime: WorkerRuntime) -> int:
     slot = _slot(assignment["slot"])
     cancelled = threading.Event()
     hooks: WorkloadHooks | None = None
-    source_check: Callable[[], None] | None = None
+    source: BoundSource | None = None
     outcome: dict[str, Any]
     try:
         placement = runtime.verify_device(slot)
@@ -252,8 +230,8 @@ def run_worker(attempt_dir: Path, runtime: WorkerRuntime) -> int:
         for check in runtime.extra_env_checks:
             check()
         if job.kind is JobKind.EXTRACTION:
-            source_check = verify_source(job)
-            progress.write("input-verified")
+            source = verify_source(job, attempt_dir)
+            progress.write("input-verified", **source.evidence())
             signal.signal(signal.SIGTERM, lambda *_: cancelled.set())
         hooks = WorkloadHooks(
             progress,
@@ -261,11 +239,11 @@ def run_worker(attempt_dir: Path, runtime: WorkerRuntime) -> int:
             int(assignment["reserve_floor_bytes"]),
             cancelled,
             attempt_dir,
-            source_check,
+            source,
         )
         done = runtime.workloads[job.kind].run(job, slot, hooks)
-        if source_check is not None:
-            source_check()  # after publication too: report the run as unbound, never as valid
+        if source is not None:
+            source.check()  # after publication too: report the run as unbound, never as valid
         outcome = {
             "outcome": "succeeded",
             "artifact": {
@@ -279,6 +257,11 @@ def run_worker(attempt_dir: Path, runtime: WorkerRuntime) -> int:
         outcome = {"outcome": "cancelled", **_error_fields(exc)}
     except Exception as exc:  # every failure is reported as a typed result
         outcome = {"outcome": "failed", **_error_fields(exc)}
+        if source is not None and not isinstance(exc, JobInputIntegrityError):
+            try:  # a reader failing on changed bytes is an integrity failure, not a crash
+                source.check()
+            except JobInputIntegrityError as integrity:
+                outcome = {"outcome": "failed", **_error_fields(integrity)}
         identity = _announced(hooks)
         if runtime.contamination() is not None and identity is not None:
             evidence = runtime.workloads[job.kind].published(job, identity)
@@ -292,6 +275,8 @@ def run_worker(attempt_dir: Path, runtime: WorkerRuntime) -> int:
                     },
                     "failure_after_publication": _error_fields(exc),
                 }
+    if source is not None:
+        source.close()  # the bound view lives only as long as the run
     contamination = runtime.contamination()
     outcome["contaminated"] = contamination is not None
     if contamination is not None:

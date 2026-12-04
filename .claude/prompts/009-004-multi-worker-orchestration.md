@@ -1,6 +1,6 @@
 # TASK-009-004 — Multi-Worker Orchestration (SPEC-009 Unit 004)
 
-**Status:** Authorized with conditions (2026-12-03; Q-O1 … Q-O8 answered in the spec §12) and **implemented** (uncommitted). Report: `.claude/reports/009-004-multi-worker-orchestration.md`. G9-ORCHESTRATION remains **PENDING**.
+**Status:** Authorized with conditions (2026-12-03; Q-O1 … Q-O8 answered in the spec §12) and **implemented** (committed as `151304a`). Report: `.claude/reports/009-004-multi-worker-orchestration.md`. G9-ORCHESTRATION **APPROVED WITH CONDITIONS** (2026-12-04).
 **Closes:** G9; implements conditions S-6, I-9 (consumer side), N-10, N-11, N-12
 **Gate on completion:** G9-ORCHESTRATION (PENDING)
 **Baseline:** the Unit 003 commit (G9-NUMERICS approved with conditions)

@@ -4,13 +4,27 @@ It runs the production `infrastructure.worker.run_worker` with the production co
 (`bootstrap.build_worker_runtime`), adding only what a test needs:
 - the synthetic slide-file backend (so a fresh process can open synthetic slides by path);
 - simulated CUDA slots: a CUDA assignment is verified against `CUDA_VISIBLE_DEVICES` and runs a
-  fake workload that records its environment (no CUDA exists on the test host);
+  fake workload that records its environment (no CUDA exists on the test host), unless
+  `PATHOLOGY_AI_TEST_REAL_DEVICES=1` (Unit 005 hardware validation: the production runtime);
 - once-only faults from `<run>/faults.json` (`{subject: [fault, …]}`, subject = image id, "mil"
   or "*"). Each fault fires in one attempt only (an `O_EXCL` marker records that it fired).
 
 Faults: kill-after-commit:N, sigbus-after-commit:N, hang-after-commit:N, slow:S,
 kill-after-finalize, no-result, raise:CODE, contaminate-after-publish, mismatch,
 capacity-after-commit:N, sleep:S (fake GPU workload).
+
+Unit 005-A source-integrity faults (each also records the SHA-256 of every file the reader opens
+in `<attempt>/reader-opens.txt`, the direct evidence of which bytes were consumed):
+replace-source-after-bind, swap-source-until-first-write, symlink-source-after-bind,
+mutate-source-after-bind, mutate-source-before-finalize, record-reader, binding:MECHANISM
+(binding:unbound: the pre-005-A reader that opens the job's path; A10 baseline only).
+
+Unit 005-A barrier faults (O-G3; Q-V11). The worker writes `<attempt>/held` at a known point and
+waits there until the test writes `<attempt>/release`. SIGTERM at the barrier behaves as in
+production at that point: hold-before-start (default action: the process ends, as during the
+start-up imports), hold-after-commit:N (cooperative: the worker's handler runs, the next chunk
+boundary stops), hold-ignore-term-after-commit:N and hold-after-finalize (SIGTERM ignored; only
+SIGKILL ends the process).
 """
 
 from __future__ import annotations
@@ -67,6 +81,141 @@ def _after_commits(n: int, action: Any) -> None:
         return c
 
     es.NumpyEmbeddingStore.commit_chunk = commit  # type: ignore[method-assign]
+
+
+def _held(attempt_dir: Path, term: str) -> None:
+    """The barrier: announce `held`, then wait for `release` (see the module docstring)."""
+    import threading
+
+    stop = threading.Event()
+    previous = signal.getsignal(signal.SIGTERM)
+    if term == "ignore":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    elif term == "cooperative":
+
+        def on_term(signum: int, frame: Any) -> None:
+            stop.set()
+            if callable(previous):
+                previous(signum, frame)
+
+        signal.signal(signal.SIGTERM, on_term)
+    marker = attempt_dir / "held"
+    (attempt_dir / "held.tmp").write_text(str(os.getpid()))
+    os.replace(attempt_dir / "held.tmp", marker)
+    while not stop.is_set() and not (attempt_dir / "release").exists():
+        time.sleep(0.02)
+    if term != "default":
+        signal.signal(signal.SIGTERM, previous)
+
+
+# Unit 005 hardware validation: CUDA slots run the production runtime (device verification,
+# strict numerics, real workloads) on real GPUs instead of the simulated GPU workload.
+REAL_DEVICES_ENV = "PATHOLOGY_AI_TEST_REAL_DEVICES"
+SOURCE_FAULTS = {
+    "replace-source-after-bind",
+    "swap-source-until-first-write",
+    "symlink-source-after-bind",
+    "mutate-source-after-bind",
+    "mutate-source-before-finalize",
+    "binding",
+    "record-reader",
+}
+
+
+def _record_reader(attempt_dir: Path) -> None:
+    from tests.orchestration_support import SyntheticFileBackend
+
+    real_open = SyntheticFileBackend.open
+
+    def recording(self: Any, source: Any, **kw: Any) -> Any:
+        digest = hashlib.sha256(Path(source.path).read_bytes()).hexdigest()
+        with open(attempt_dir / "reader-opens.txt", "a") as f:
+            f.write(f"{digest} {Path(source.path).name}\n")
+        return real_open(self, source, **kw)
+
+    SyntheticFileBackend.open = recording  # type: ignore[method-assign]
+
+
+class _Unbound:
+    """Test-only: the reader opens the job's own path, as before Unit 005-A (A10 baseline)."""
+
+    mechanism = "unbound"
+
+    def __init__(self, path: Path) -> None:
+        self.reader_path = path
+
+    def check(self) -> None:
+        pass
+
+    def evidence(self) -> dict[str, str]:
+        return {"source_binding": self.mechanism}
+
+    def close(self) -> None:
+        pass
+
+
+def _source_fault(kind: str, arg: str, attempt_dir: Path, locator: Path) -> None:
+    """Change the job's source path after the worker bound its verified bytes."""
+    from infrastructure.source_binding import bind_source
+    from tests.orchestration_support import write_slide
+
+    real_verify = worker_module.verify_source
+    other = attempt_dir.parent / f"other-{attempt_dir.name}.slide"
+
+    def verify(job: JobSpec, workspace: Path) -> Any:
+        if (kind, arg) == ("binding", "unbound"):  # the pre-Unit-005-A reader: the job's path
+            return _Unbound(locator)
+        if kind == "binding":
+            work = job.work
+            assert isinstance(work, ExtractionWork)
+            bound = bind_source(
+                locator, work.source_sha256, workspace, what=work.image_id, mechanisms=(arg,)
+            )
+        else:
+            bound = real_verify(job, workspace)
+        if kind in {"replace-source-after-bind", "swap-source-until-first-write"}:
+            write_slide(other, "substitute", seed=4242)
+            if kind == "swap-source-until-first-write":
+                os.replace(locator, attempt_dir.parent / f"aside-{attempt_dir.name}")
+            os.replace(other, locator)
+        elif kind == "symlink-source-after-bind":
+            write_slide(other, "substitute", seed=4242)
+            link = attempt_dir.parent / f"link-{attempt_dir.name}"
+            os.symlink(other, link)
+            os.replace(link, locator)
+        elif kind == "mutate-source-after-bind":
+            body = locator.read_bytes()  # in place: same inode, same size, still parseable
+            at = body.rindex(b'"seed": ') + len(b'"seed": ')
+            with open(locator, "r+b") as f:
+                f.seek(at)
+                f.write(b"9" if body[at : at + 1] != b"9" else b"8")
+        print(f"SOURCE-FAULT {kind} {bound.mechanism}", flush=True)
+        return bound
+
+    vars(worker_module)["verify_source"] = verify
+    if kind == "swap-source-until-first-write":
+        real_before = WorkloadHooks.before_write
+        restored = {"done": False}
+
+        def restore_then_write(self: WorkloadHooks, store_id: str, index: int) -> None:
+            if not restored["done"]:  # the reader has opened; restore before the first check
+                os.replace(locator, attempt_dir.parent / f"swapped-{attempt_dir.name}")
+                os.replace(attempt_dir.parent / f"aside-{attempt_dir.name}", locator)
+                restored["done"] = True
+            real_before(self, store_id, index)
+
+        WorkloadHooks.before_write = restore_then_write  # type: ignore[method-assign]
+    elif kind == "mutate-source-before-finalize":
+        import infrastructure.embedding_store as es
+
+        real_finalize = es.NumpyEmbeddingStore.finalize
+
+        def mutate_then_finalize(self: Any, manifest: Any) -> None:
+            with open(locator, "ab") as f:  # every chunk is committed; not yet finalized
+                f.write(b"\n# modified before finalization")
+            real_finalize(self, manifest)
+
+        es.NumpyEmbeddingStore.finalize = mutate_then_finalize  # type: ignore[method-assign]
 
 
 def _hang() -> None:
@@ -137,6 +286,8 @@ def main(argv: list[str]) -> int:
     subject = work.get("image_id") or "mil"
     fault = _fault(run, subject, str(assignment["attempt_id"]))
     kind, _, arg = (fault or "").partition(":")
+    if kind == "hold-before-start":  # a worker still starting up (imports, device checks)
+        _held(attempt_dir, "default")
 
     from tests.orchestration_support import SyntheticFileBackend
 
@@ -149,7 +300,8 @@ def main(argv: list[str]) -> int:
 
     bootstrap.build_image_backends = backends
 
-    if assignment["slot"]["kind"] == DeviceClass.CUDA.value:
+    real_devices = os.environ.get(REAL_DEVICES_ENV) == "1"  # Unit 005 hardware validation
+    if assignment["slot"]["kind"] == DeviceClass.CUDA.value and not real_devices:
         sleep_s = float(arg) if kind == "sleep" else 0.2
         fake = FakeGpuWorkload(attempt_dir, sleep_s, kill=kind == "kill")
         runtime = WorkerRuntime(
@@ -164,7 +316,33 @@ def main(argv: list[str]) -> int:
         return run_worker(attempt_dir, runtime)
 
     runtime = bootstrap.build_worker_runtime(None)
-    if kind == "kill-after-commit":
+    if kind in SOURCE_FAULTS:
+        _record_reader(attempt_dir)
+        if kind != "record-reader":
+            _source_fault(kind, arg, attempt_dir, Path(job_doc["operational"]["locator"]))
+    elif kind == "hold-after-commit":
+        _after_commits(int(arg), lambda: _held(attempt_dir, "cooperative"))
+    elif kind == "hold-ignore-term-after-commit":
+        _after_commits(int(arg), lambda: _held(attempt_dir, "ignore"))
+    elif kind == "hold-after-finalize":
+        import infrastructure.embedding_store as es
+
+        real_published = es.NumpyEmbeddingStore.finalize
+
+        def finalize_then_hold(self: Any, manifest: Any) -> None:
+            real_published(self, manifest)
+            _held(attempt_dir, "ignore")
+
+        es.NumpyEmbeddingStore.finalize = finalize_then_hold  # type: ignore[method-assign]
+    elif kind == "oom-after-commit":
+
+        def oom() -> None:
+            import torch
+
+            raise torch.OutOfMemoryError("injected: CUDA out of memory (Unit 005 B17)")
+
+        _after_commits(int(arg), oom)
+    elif kind == "kill-after-commit":
         _after_commits(int(arg), lambda: os.kill(os.getpid(), signal.SIGKILL))
     elif kind == "sigbus-after-commit":
         _after_commits(int(arg), lambda: os.kill(os.getpid(), signal.SIGBUS))
@@ -279,6 +457,12 @@ def main(argv: list[str]) -> int:
         "mutate-source-after-commit",
         "mutate-inputs-after-snapshot",
         "hang-after-finalize",
+        "hold-before-start",
+        "hold-after-commit",
+        "hold-ignore-term-after-commit",
+        "hold-after-finalize",
+        "oom-after-commit",
+        *SOURCE_FAULTS,
     }, fault
     _ = ExtractionWork
     return run_worker(attempt_dir, runtime)

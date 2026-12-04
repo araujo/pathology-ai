@@ -294,14 +294,30 @@ def test_uni_rejects_wrong_shapes_in_a_vit_l_layout(
 
 
 @pytest.mark.cuda
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available: AC-012 unverified")
-def test_cuda_inference_matches_cpu_within_tolerance(ckpt: tuple[Path, str]) -> None:
-    cpu, cuda = _create(*ckpt), _create(*ckpt, device="cuda")
-    x = _batch()
-    np.testing.assert_allclose(
-        cuda.encode_batch(x, _ctx(device="cuda")), cpu.encode_batch(x, _ctx()), atol=1e-4
-    )
-    assert int(dict(cuda.runtime_report().resources)["device_peak_bytes"]) > 0
+def test_cuda_inference_matches_cpu_within_tolerance(
+    ckpt: tuple[Path, str], tmp_path: Path
+) -> None:
+    """SPEC-006 AC-012 = Unit 005 B01, re-expressed under strict-fp32@1 v2 (Q-V3): new v1 CUDA
+    execution stays refused (Q-N6); the fixture encoder inside the strict numerical context on
+    CUDA equals strict CPU within the unchanged AC-012 bound. Fresh interpreters, authorized."""
+    from tests.hardware_support import FINDING_TOLERANCE, authorized, scenario
+
+    with authorized("B01", tmp_path) as s:
+        common = {"checkpoint": str(ckpt[0]), "sha": ckpt[1]}
+        v1 = scenario(
+            "v1-cuda", {**common, "device": "cuda", "out": str(tmp_path / "v1")}, uuids=s.uuids()
+        )
+        base = {**common, "encoder": "fixture", "tiles": 64, "seed": 0}
+        cuda = scenario(
+            "encode", {**base, "device": "cuda:0", "out": str(tmp_path / "g.npy")}, uuids=s.uuids()
+        )
+        cpu = scenario("encode", {**base, "device": "cpu", "out": str(tmp_path / "c.npy")})
+        g, c = np.load(tmp_path / "g.npy"), np.load(tmp_path / "c.npy")
+        s.record(v1=v1, cuda=cuda, cpu=cpu, max_abs=float(np.abs(g - c).max()))
+        assert v1["error"] == "LEGACY_EXECUTION_REFUSED" and v1["patch_reads"] == 0
+        assert cuda["numerics_status"] == cpu["numerics_status"] == "enforced"
+        assert np.allclose(g, c, rtol=0, atol=1e-4), f"[{FINDING_TOLERANCE}] AC-012 bound exceeded"
+        assert cuda["device_peak_bytes"] > 0
 
 
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS not available (optional)")

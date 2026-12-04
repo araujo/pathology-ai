@@ -1,0 +1,17 @@
+# Unit 005-A stress + hard-kill, run 1 (PATHOLOGY_AI_STRESS_TRIALS=100) — 1 failure of a Round A margin test; preserved (O-G3). Host paths redacted
+=================================== FAILURES ===================================
+_____ test_oc2_a_timeout_never_signals_a_process_of_unverifiable_ownership _____
+tmp_path = PosixPath('<tmp>')
+defs = (PosixPath('<tmp>'), '24fdf040c899c9e27da8134b44fd9dfffc3726e42d362d8ece06ffb0255729cc')
+>       job_id, attempt = _orphan(h, h.job("slide-o", wall_time_s=8.0))
+tests/integration/test_orchestration_completion.py:414: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+h = <tests.orchestration_support.Harness object at 0x117d49ee0>
+spec = JobSpec(kind=<JobKind.EXTRACTION: 'embedding-extraction'>, work=ExtractionWork(pipeline='wsi-patch-embedding-fixture@2...f_max_s=0.2), priority=0, submitted_by=None, note=None, batch=None), generation=0, schema_version='pathology-ai.job/2')
+>       raise AssertionError("the worker never ran")
+E       AssertionError: the worker never ran
+tests/integration/test_orchestration_completion.py:375: AssertionError
+1 failed, 233 passed, 1298 deselected in 923.78s (0:15:23)
+exit=1
+1 failed, 233 passed, 1298 deselected in 923.78s (0:15:23)
+exit=1

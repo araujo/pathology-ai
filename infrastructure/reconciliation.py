@@ -19,7 +19,8 @@ Otherwise the finding is `partial` (resumable on its pinned device), `corrupt` (
 
 from __future__ import annotations
 
-import hashlib
+import dataclasses
+import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,7 @@ from domain.errors import (
     DomainError,
     EmbeddingStoreCorruptError,
     EmbeddingStoreIncompleteError,
+    JobInputIntegrityError,
 )
 from domain.execution import (
     EXECUTION_PROFILE_SCHEMA_V2,
@@ -51,6 +53,7 @@ from infrastructure.job_inputs import load_verified, snapshot_sources
 from infrastructure.mil_artifacts import DirectoryCheckpointStore
 from infrastructure.mil_bags import NumpyBagSource
 from infrastructure.mil_config import build_dataset, build_split
+from infrastructure.source_binding import BoundSource, SourceUnavailableError, bind_source
 
 FINALIZED, PARTIAL, ABSENT, CORRUPT = "finalized", "partial", "absent", "corrupt"
 UNASSOCIATED, UNAUTHORIZED = "unassociated", "unauthorized"
@@ -235,21 +238,22 @@ def _stage_configs(
     raise LookupError(f"pipeline {work.pipeline} is not defined under the definitions root")
 
 
-def _source_problems(job: JobSpec, work: ExtractionWork, recorded: str | None) -> list[str]:
-    source = Path(job.operational.locator)
-    h = hashlib.sha256()
+def _bind_source(
+    job: JobSpec, work: ExtractionWork, workspace: Path
+) -> tuple[BoundSource | None, list[str]]:
+    """The job's source bound to a private view of its verified bytes (as in the worker), or
+    the reason it cannot be."""
     try:
-        with open(source, "rb") as f:
-            for block in iter(lambda: f.read(1 << 20), b""):
-                h.update(block)
-        token = PartialContentFingerprinter().fingerprint(source).token
-    except OSError as exc:
-        return [f"the bound source cannot be read ({exc}); the binding is unverifiable"]
-    if h.hexdigest() != work.source_sha256:
-        return ["the source no longer carries the bound bytes; the binding is unverifiable"]
-    if recorded != token:
-        return ["the artifact was computed from another source than the job's bound input"]
-    return []
+        bound = bind_source(
+            Path(job.operational.locator), work.source_sha256, workspace, what=work.image_id
+        )
+    except SourceUnavailableError as exc:
+        return None, [f"the bound source cannot be read ({exc}); the binding is unverifiable"]
+    except JobInputIntegrityError as exc:
+        return None, [
+            f"the source no longer carries the bound bytes ({exc}); the binding is unverifiable"
+        ]
+    return bound, []
 
 
 def _store_binding_problems(
@@ -315,17 +319,37 @@ def _store_binding_problems(
     patch_px = (body.get("resolution") or {}).get("patch_px")
     if plan.get("units") == "pixels" and patch_px != [plan.get("width"), plan.get("height")]:
         problems.append(f"patch size {patch_px} is not the configured plan size")
-    problems += _source_problems(job, work, ident.source_integrity)
-    if problems:
-        return problems
-    # The planning bindings (plan configuration such as stride, the tissue mask, the patch
-    # manifest) are recomputed from the bound source and pipeline, never taken from the store.
-    if recompute_plan is None:
-        return ["the plan binding cannot be recomputed here; unverifiable"]
-    try:
-        plan_digest, manifest_digest = recompute_plan(job)
-    except Exception as exc:  # noqa: BLE001 - any failure leaves the binding unverified
-        return [f"the plan binding cannot be recomputed: {type(exc).__name__}: {exc}"]
+    # The source is bound exactly as a worker binds it (Unit 005-A): the fingerprint and the plan
+    # are computed from a private view of the verified bytes, never from the job's path, and the
+    # binding is re-checked afterwards. Nothing is written under the run root or the stores.
+    with tempfile.TemporaryDirectory(prefix="pai-reconcile-") as workspace:
+        bound, unbound = _bind_source(job, work, Path(workspace))
+        if bound is None:
+            return [*problems, *unbound]
+        with bound:
+            token = PartialContentFingerprinter().fingerprint(bound.reader_path).token
+            if ident.source_integrity != token:
+                problems.append(
+                    "the artifact was computed from another source than the job's bound input"
+                )
+            if problems:
+                return problems
+            # The planning bindings (plan configuration such as stride, the tissue mask, the
+            # patch manifest) are recomputed from the bound source and pipeline, never taken
+            # from the store.
+            if recompute_plan is None:
+                return ["the plan binding cannot be recomputed here; unverifiable"]
+            bound_job = dataclasses.replace(
+                job,
+                operational=dataclasses.replace(job.operational, locator=str(bound.reader_path)),
+            )
+            try:
+                plan_digest, manifest_digest = recompute_plan(bound_job)
+                bound.check()
+            except JobInputIntegrityError as exc:
+                return [f"the source changed during reconciliation ({exc}); unverifiable"]
+            except Exception as exc:  # noqa: BLE001 - any failure leaves the binding unverified
+                return [f"the plan binding cannot be recomputed: {type(exc).__name__}: {exc}"]
     if plan_digest != ident.plan_digest:
         problems.append("the store's patch plan is not the job's plan (planning configuration)")
     if manifest_digest != ident.patch_manifest_digest:

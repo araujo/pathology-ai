@@ -1,0 +1,5 @@
+# Unit 005-A SurGen + smoke run 1 — 2 failures caused by the operator environment (listing variable given a digest instead of the listing file; legacy root pointed at a data subdirectory instead of the checkout). Not code failures. Host paths redacted
+E       FileNotFoundError: [Errno 2] No such file or directory: 'a680a938202ad76d0f65cbadab675c3b419011870e1147ed347d4c1c2073b704'
+E           domain.errors.CohortSourceIntegrityError: source legacy-manifest (surgen_manifest.csv): surgen_manifest.csv cannot be read: [Errno 2] No such file or directory: '<home>/ufsc/digital-pathology/data/cache/digital_pathology/SurGen/data/metadata/surgen_manifest.csv'
+2 failed, 1252 passed, 84 skipped in 633.79s (0:10:33)
+exit=1

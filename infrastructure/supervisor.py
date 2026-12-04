@@ -84,6 +84,7 @@ from infrastructure.reconciliation import (
     ArtifactFinding,
     inspect_job_artifact,
 )
+from infrastructure.source_binding import discard_bound_sources
 from infrastructure.storage_pools import StoragePools
 from infrastructure.worker_processes import (
     attempt_lock,
@@ -409,6 +410,11 @@ class Supervisor:
         a = self.ledger.attempt(a.attempt_id)
         job = self.ledger.job(a.job_id)
         directory = Path(a.attempt_dir)
+        try:  # a killed worker's bound source view (Unit 005-A); its owner has terminated
+            if discard_bound_sources(directory):
+                self.ledger.event("bound-source-discarded", a.job_id, a.attempt_id)
+        except OSError as exc:
+            self.ledger.event("bound-source-not-discarded", a.job_id, a.attempt_id, detail=str(exc))
         result = read_result(directory, a.attempt_id)
         if (
             a.state is AttemptState.CLAIMED

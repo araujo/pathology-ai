@@ -331,14 +331,17 @@ def _identity_v1(i: dict[str, Any]) -> EmbeddingRunIdentity:
 
 class ChunkObserver(Protocol):
     """Operational hooks around chunk writes (SPEC-009 Unit 004 workers): free-space checks,
-    cooperative cancellation at chunk boundaries and heartbeats. A hook may raise to stop the
-    run before anything is written; it never sees or changes embedding values."""
+    cooperative cancellation at chunk boundaries and heartbeats; and, before the manifest is
+    written, the source re-check (Unit 005-A). A hook may raise to stop the run before anything
+    is written; it never sees or changes embedding values."""
 
     def before_write(self, store_id: str, index: int) -> None: ...
 
     def before_commit(self, store_id: str, index: int) -> None: ...
 
     def committed(self, store_id: str, index: int, chunk_count: int, directory: Path) -> None: ...
+
+    def before_finalize(self, store_id: str) -> None: ...
 
 
 class NumpyEmbeddingStore:
@@ -717,6 +720,8 @@ class NumpyEmbeddingStore:
                 "the manifest does not describe this store: " + ", ".join(problems)
             )
         path = self._dir / MANIFEST
+        if self._observer is not None and not path.exists():
+            self._observer.before_finalize(h.store_id)
         if path.exists():
             if digest(_read_document(path)) == manifest.manifest_digest:
                 return  # already finalized with this exact manifest

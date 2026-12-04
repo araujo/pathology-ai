@@ -1,8 +1,8 @@
 # SPEC-009 Unit 004 — Multi-Worker Orchestration: Implementation Report
 
 **Date:** 2026-12-03
-**Status:** Implemented under the Unit 004 Implementation Authorization (conditions Q-O1 … Q-O8). Architecture review on 2026-12-03 accepted the direction; the completion conditions O-C1 … O-C6 are implemented (§11). **Uncommitted, not pushed.**
-**Gate:** G9-ORCHESTRATION remains **PENDING** (architecture review).
+**Status:** Implemented under the Unit 004 Implementation Authorization (conditions Q-O1 … Q-O8). Architecture review on 2026-12-03 accepted the direction; the completion conditions O-C1 … O-C6 are implemented (§11). Committed by the owner as `151304a` and pushed (§15.1).
+**Gate:** G9-ORCHESTRATION **APPROVED WITH CONDITIONS** (2026-12-04; conditions O-G1 … O-G6, §15). Sections 1–14 below are the report as reviewed and are not rewritten.
 **Baseline:** `4ee806f` (Unit 003, G9-NUMERICS approved with conditions)
 **Scope**
 - Engineering validation on macOS: M4 Pro, CPU and MPS, torch 2.14.1 without CUDA, Python 3.12.13.
@@ -659,3 +659,106 @@ New lock files are created `0660` exactly (umask-independent). Any violation rai
 - no SPEC-010 or SPEC-011 work (recorded in the roadmap only).
 
 C2 stays paused and Phase D has not started. **STOP.**
+
+## 15. Gate decision and consolidation (2026-12-04)
+
+**G9-ORCHESTRATION: APPROVED WITH CONDITIONS.**
+- Unit 004 is accepted for the validated macOS CPU/MPS engineering environment. O-C1 … O-C6 are accepted.
+- Explicitly approved decisions: `JOB_WALL_TIME_EXCEEDED`; `DEVICE_LOCK_NAMESPACE`; job schema /2; ledger schema /2; the explicit refusal of the uncommitted experimental /1 job and ledger formats; patch-plan recomputation in reconciliation without encoder execution; a single admission authority per filesystem; private and shared GPU lock namespace modes; the F-2 correction; the durable evidence-retention policy.
+- Production CUDA and scientific multi-GPU execution stay prohibited until G9-GPU-VALIDATION.
+
+The conditions O-G1 … O-G6 are recorded in full in the SPEC-009 §12 gate ledger. This section records how each one stands.
+
+| # | Condition | Status at approval |
+|---|---|---|
+| O-G1 | Real NVIDIA execution, Linux behaviour and multi-user coordination validated in Unit 005; simulated GPU tests are not certification | Open → Unit 005 (spec 009-005 §5–§6) |
+| O-G2 | Canonical operator-provisioned shared namespace for GPU locks **and** storage admission; misconfigured or independent namespaces defeat coordination; no claim against non-participating processes; verified with separate OS users | Documented (§13, runbook §3); verification → Unit 005 V09–V11 |
+| O-G3 | Round A evidence preserved; wall-time tests reviewed for timing sensitivity; barriers preferred over margins; production semantics unchanged | Evidence preserved. Review done (§15.3); hardening designed (Unit 005 spec §6.4), pending Q-V11 |
+| O-G4 | macOS signalling race is an engineering-environment limitation; Linux pidfd validated on the target | Recorded (§13); Unit 005 V13 |
+| O-G5 | Every scientific input consumed by MIL bound; extraction source not bypassable through verification-to-consumption races | Confirmation and one residual (§15.4); Q-V10 |
+| O-G6 | `a680a938…` is evidence from 2026-12-03 on, not a reconstruction; the `cohort.yaml` explanation stays qualified; no rerun, no reconstruction | Unchanged (verification record §1–§3) |
+
+### 15.1 Commit of record
+
+The review asked for one new local commit, *"SPEC-009: implement multi-worker orchestration and completion safeguards"*, with no Co-Authored-By trailer and no push.
+
+**What consolidation found**
+- The working tree was clean.
+- Unit 004 had already been committed by the owner as **`151304a`** (*"Added infra specs"*, 2026-12-04 07:54 −03).
+- `origin/main` was at `151304a`, so the commit is already published.
+
+**What was done**
+- No commit was created. History was not rewritten and nothing was force-pushed: a different message would require rewriting a published commit.
+- The consolidation checks were run against `151304a` (§15.2).
+- The reviewer is asked to accept `151304a` as the Unit 004 commit of record (Q-V13 in the Unit 005 spec).
+
+**Uncommitted.** The 2026-12-04 gate-ledger update, this section, the consolidation evidence and the Unit 005 planning documents are not committed. Committing them needs the owner's authorization.
+
+### 15.2 Consolidation checks
+
+Full table: `evidence/009-004-consolidation/consolidation-checks.md`.
+
+**All checks pass**
+- the scope of all 59 changed files;
+- O-C1 … O-C6 accounted for;
+- round A and round B evidence persisted;
+- count reconciliation;
+- a fresh default suite on `151304a`: **1136 passed, 70 skipped, 0 failed**, skip list identical to round B, 17 BLOCKED BY HARDWARE;
+- goldens unchanged;
+- smoke listing `a680a938…` (200 files), re-derived read-only;
+- C2 binding `14fd2818…3039`, with 11/11 bound files identical;
+- SPEC-008 paths unchanged;
+- no restricted data or binaries;
+- default identity version 1.
+
+**One evidence-hygiene note.** The round A tracebacks contain the engineering hostname in slot ids, plus worker pids. The hostname was already present in pushed SPEC-008 files, so this is not a new disclosure. The files are preserved as O-G3 requires.
+
+### 15.3 O-G3 review: timing sensitivity of the O-C2 tests
+
+All five O-C2 tests depend on wall-clock margins measured from worker launch, which includes the torch import:
+
+| Test | Window |
+|---|---|
+| `distinct_from_cancellation` | Two-sided: the first commit before 8 s, **and** still running at 8 s |
+| `ignoring_sigterm` | Start-up + first commit before 8 s; otherwise a cooperative stop. This is the round A failure mode |
+| `timeout_after_publication` | The full run before 14 s |
+| `persisted_deadline…restart` | Still running at deadline + 0.5 s |
+| `unverifiable_ownership` | Still alive after deadline + about 1 s |
+
+`SupervisorConfig.clock` is already injectable. The proposed hardening, a test clock plus barrier faults (`hold-after-commit:N`, `hold-after-finalize`) with a readiness line, is specified in Unit 005 spec §6.4. It is test-only and leaves the production timeout semantics unchanged. Not implemented: test changes were not authorized in this step (Q-V11).
+
+### 15.4 O-G5: scientific input integrity
+
+**MIL: confirmed.**
+
+| Input | How it is bound |
+|---|---|
+| Configuration (`mil-experiment-config/2`) | SHA-256; consumed only from a private verified copy |
+| Labels table | SHA-256; private copy. It also names the slide → store mapping |
+| External split table | SHA-256; private copy |
+| Embedding stores | Not copied. Bound through the label table (store ids), prerequisite verification, the dataset manifest (embedding manifest digest, embedding identity and compatibility key per slide), and a re-verification of every train/validation store immediately before training. `NumpyBagSource.describe` re-hashes every committed chunk; rows are then read from the read-only map of the same open store |
+
+- `MILExperimentConfig` has exactly two path-valued fields, `labels` and `split.file`.
+- No other manifest is consumed by MIL. The SPEC-008 cohort manifests are not read by training; cohorts reach MIL only as label tables.
+- **Stated limit.** Between the per-store re-hash and the row reads, a finalized store's bytes are protected by the Unit 001 protocol: finalized stores are never written by participants. They are not protected against a non-participating writer to the file. This is consistent with O-G2's scope.
+
+**Extraction source: confirmed with one residual.**
+- *Hashing.* `infrastructure/worker.verify_source` hashes the WSI through one open descriptor and checks `fstat` (device, inode, size, mtime_ns, ctime_ns) before and after the hash. Any in-place write changes `ctime`.
+- *Later checks* run before every chunk commit and after publication. They use `stat(path)` against that identity.
+- **Residual (PLAUSIBLE, not exploited).** The WSI reader opens the source **by path, independently**. The following sequence is not detected:
+  1. the path is swapped to a different file after `verify_source` closes its descriptor;
+  2. the reader opens the path and keeps the swapped inode for the whole run;
+  3. the path is restored before the first commit check.
+  The extraction would read unbound bytes while every path check passes. It needs an actor with write access to the source directory acting inside a narrow window; that is outside the participating-process model, but the review asked for confirmation.
+- *Reconciliation* (O-C3) recomputes the plan from the bound source only for unreported artifacts. It does not cover a worker-reported success.
+- **Proposed fix** (Q-V10; not implemented): open the reader through the verified descriptor, or compare `fstat` of the reader's own descriptor with the hashed identity at the first check, plus a path-swap test (Unit 005 V15).
+
+### 15.5 Still not done
+
+- No Unit 005 implementation or hardware execution.
+- No production CUDA, WSI download, real-cohort work or SurGen retraining.
+- No SPEC-008 or C2-bound change, and no default identity-version change.
+- No SPEC-010 or SPEC-011 work.
+- No commit or push.
+
+C2 stays paused and Phase D has not started.

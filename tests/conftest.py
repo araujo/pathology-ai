@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -51,6 +52,32 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         if available < count:
             reason = f"BLOCKED BY HARDWARE: needs {what} ({available} available)"
             item.add_marker(pytest.mark.skipif(True, reason=reason), append=False)
+
+
+BLOCKED_CATEGORIES = (
+    "BLOCKED BY HARDWARE",
+    "BLOCKED BY AUTHORIZATION",
+    "BLOCKED BY DEPLOYMENT PREREQUISITES",
+    "BLOCKED BY PLATFORM",
+)
+
+
+def pytest_terminal_summary(terminalreporter: Any, exitstatus: int, config: pytest.Config) -> None:
+    """SPEC-009 Unit 005-A (C-A5): blocked categories and failures are reported apart. None of
+    them is a hardware validation result."""
+    counts = dict.fromkeys(BLOCKED_CATEGORIES, 0)
+    for report in terminalreporter.stats.get("skipped", []):
+        longrepr = report.longrepr
+        reason = str(longrepr[2]) if isinstance(longrepr, tuple) else str(longrepr)
+        for category in BLOCKED_CATEGORIES:
+            if category in reason:
+                counts[category] += 1
+    if not any(counts.values()):
+        return
+    terminalreporter.write_sep("-", "SPEC-009 validation status (never counted as passed)")
+    for category, n in counts.items():
+        terminalreporter.write_line(f"{category}: {n}")
+    terminalreporter.write_line(f"FAILED: {len(terminalreporter.stats.get('failed', []))}")
 
 
 IMG = PortSpec("image", IMAGE_PYRAMIDAL_2D, SpatialKind.PYRAMIDAL_2D)
