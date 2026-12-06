@@ -1,6 +1,6 @@
 # AGDX Deployment and Validation Runbook (SPEC-009 Unit 005)
 
-**Status:** **Finalized in Unit 005-A (2026-12-04) for architecture review.** Nothing in this runbook has been executed, and it authorizes nothing. It does not provision or modify any server. Unit 005-B (execution on the target) is not authorized.
+**Status:** **Finalized in Unit 005-A (2026-12-04); updated 2026-12-06 with the TASK-009-005-B inventory review decisions** (§1, §2, §4, §7, §7.1, §7.2). Nothing in this runbook has been executed, and it authorizes nothing. It does not provision or modify any server. Unit 005-B (execution on the target) is not authorized.
 **Spec:** `.claude/specs/009-005-linux-multi-gpu-validation.md`
 **Inventory:** `.claude/architecture/009-005-hardware-inventory-checklist.md`
 
@@ -30,7 +30,25 @@
 
 ## 1. Inventory
 
-Run Tier 1 of the inventory checklist on every candidate host. Stop if any "explicitly unsupported" item applies. Record F1–F15 (redacted). Schedule only the matrix rows that the free, whole, identical GPUs allow.
+**Tier 1 (authorized; read-only).** The operator runs `.claude/architecture/009-005-B-tier1-inventory.sh` (version 2, which includes the approved addendum) on **every** candidate host, as the intended validation account:
+
+```bash
+PAI_SOURCE_CANDIDATES="/srv/pathology-ai/sources <other WSI locations>" \
+PAI_RUN_CANDIDATES="<local ext4/xfs dirs for run roots and --basetemp>" \
+  bash 009-005-B-tier1-inventory.sh                       # ~/pai-tier1-<UTC>.raw.txt, mode 0600
+PAI_SALT='<private salt>' bash 009-005-B-tier1-inventory.sh --sanitize ~/pai-tier1-<UTC>.raw.txt
+bash 009-005-B-tier1-inventory.sh --review ~/pai-tier1-<UTC>.sanitized.txt   # re-run after hand edits
+```
+
+- It records, for each source and run-root candidate: **every ancestor up to `/`** (owner, group, mode, link count, filesystem, mount options), the **effective read/write access of the calling user** (`access(2)`), **ACLs** on the ancestors and the content, group/other write bits, entries not owned by `pai-data`, **writable aliases and alternative access paths** (hard links, other mounts of the same device, NFS/SMB exports, permission-bypassing file capabilities), and root-equivalent group memberships (`docker`, `sudo`, `disk`, …).
+- It also records mount options, the `/tmp` filesystem, every FUSE subtype, scheduler and container services, glibc and tool availability.
+- **Manual review is mandatory.** The automatic sanitizer misses directory-service accounts, system accounts, other hostnames, domains and group names. `--review` lists the candidates. The operator replaces each by a placeholder or deletes the line, repeats `--review` until nothing identifying remains, and sends **only** the `.sanitized.txt` file. The raw file and the salt never leave the host (Q-V8).
+- Use **one salt for all hosts** and keep it for the campaign (`PATHOLOGY_AI_HW_REDACTION_SALT`). The campaign's `uuid_hashes` must match the harness's salted hashes.
+- Each host is an independent installation; nothing is combined across hosts.
+
+**Review.** The reviewer assesses F1–F15 and the protected-source evidence (report `009-005-B-inventory-report.md` §5–§6). Stop if any unsupported item applies. Schedule only the matrix rows that the free, whole, identical GPUs of one host allow.
+
+**Campaign limits are recalculated from the inventory** before the campaign entry is filled. GPU-hours, slides, patches and storage are reconciled against the **selected test matrix** for the chosen host and GPU subset (the tests that will actually be admitted), not against the 16-GPU maximum.
 
 ## 2. Environment setup (validation user, no root)
 
@@ -48,9 +66,22 @@ uv run python -c "import torch; print(torch.__version__, torch.version.cuda, tor
 ```
 
 **Checks**
-- The torch wheel's CUDA build must be supported by the driver (F6). If not, **stop**. Do not change the driver, and do not change torch outside the lockfile. Report to the reviewer.
 - `uv sync --frozen` must not modify `uv.lock`; check with `git status`.
-- Tier 2 of the inventory runs now (inside the authorized session).
+- **Tier 2 (only once separately authorized) verifies compatibility.** The `nvidia-smi` banner "CUDA Version" is only the driver's maximum and never establishes compatibility on its own. Tier 2 records and checks, per GPU of the selected subset:
+
+```bash
+uv run python - <<'EOF'
+import torch
+print("torch", torch.__version__, "cuda", torch.version.cuda, "cudnn", torch.backends.cudnn.version())
+print("available", torch.cuda.is_available(), "arch_list", torch.cuda.get_arch_list())
+for i in range(torch.cuda.device_count()):
+    p = torch.cuda.get_device_properties(i)
+    print(i, p.name, f"sm_{p.major}{p.minor}", p.total_memory)
+EOF
+```
+
+  Required: the locked CUDA 13.0 runtime loads with the installed driver; `sm_<major><minor>` of every selected GPU is covered by `arch_list`; cuDNN initializes. The locked build is torch 2.14.1 + CUDA 13.0 + cuDNN 9.24 + cuBLAS 13.1. It is expected to need an R580+ driver and compute capability ≥ 7.5, but only Tier 2 confirms this.
+- **No dependency change before or during hardware identification.** If Tier 2 fails, **stop** and report. Do not change the driver, and do not change torch, CUDA or any other version outside the lockfile. A different build is a separate architecture decision, because it changes execution-profile fields.
 
 ## 3. Shared lock namespaces (operator, once per host)
 
@@ -98,7 +129,8 @@ With the policy set, a source outside such a namespace (or any ancestor writable
 
 ## 4. Storage configuration
 
-- **Run roots, stores and checkpoints** live on a local ext4 or xfs filesystem (F8). Network and unknown filesystem types are refused.
+- **Operational restriction (TASK-009-005-B review, decision 5):** the initial certification **requires ext4 or XFS** for run roots, stores, checkpoints, ledgers, both lock namespaces, the evidence directory and pytest `--basetemp` (and `TMPDIR`). The operator verifies each path with `findmnt -no FSTYPE -T <path>` before the session and records the result.
+- This is an **operational rule, not a code guarantee.** `infrastructure/filesystems.py` refuses a denylist of network and cluster types and undetectable types. It does **not** enforce an ext4/XFS allowlist: `tmpfs`, `overlay`, `btrfs`, `zfs`, `virtiofs` and unlisted FUSE subtypes are accepted by the code and must be excluded by the operator.
 - **One storage pool per filesystem** (`st_dev`). All ledgers writing to a pool must use the shared namespace of §3; otherwise reservations are not coordinated.
 - **Admission reserve:** `--reserve` (default 10 GiB) and `--reserve-fraction` (default 0.05). Set the reserve so that other users of the filesystem keep their headroom.
 - **Validation directory layout** (per user):
@@ -145,42 +177,78 @@ export PATHOLOGY_AI_HW_SHARED_ROOT=/srv/pathology-ai/runs   # 2770, group pathol
 
 Always set `export CUBLAS_WORKSPACE_CONFIG=:4096:8`. The orchestrator also sets it for its own workers. Run every suite under `nohup`/`tmux`, and record the start time, end time and exit code.
 
+**Temporary directories on ext4/XFS (§4).** pytest's default `tmp_path` lives under `/tmp`, often `tmpfs`. Every suite below gets its own `--basetemp` under `$BT`. **pytest empties `--basetemp` at the start of each run**, so each suite uses a fresh subdirectory that holds nothing else.
+
 ```bash
 cd "$PAI"
+export BT="$PAI_RUNS/pytest-tmp" TMPDIR="$PAI_RUNS/tmp"; mkdir -p "$BT" "$TMPDIR"
+findmnt -no FSTYPE -T "$BT"; findmnt -no FSTYPE -T "$TMPDIR"           # both must print ext4 or xfs
 # V14  S-1 Linux certification (CPU only; no GPU needed)
-uv run pytest -q -rs -p no:cacheprovider                                    | tee "$EV/linux-default.txt"
-PATHOLOGY_AI_STRESS_TRIALS=100 uv run pytest -q -rs -m "stress or hardkill" | tee "$EV/linux-stress.txt"
+uv run pytest -q -rs -p no:cacheprovider --basetemp="$BT/default"                                    | tee "$EV/linux-default.txt"
+PATHOLOGY_AI_STRESS_TRIALS=100 uv run pytest -q -rs -m "stress or hardkill" --basetemp="$BT/stress" | tee "$EV/linux-stress.txt"
 uv run ruff check . && uv run ruff format --check . && uv run mypy        | tee "$EV/linux-static.txt"
 
 # Unit 005-A harness checks on the target (CPU): catalog, scenarios, source binding (V15 unit part)
 uv run pytest -q -rs tests/unit/test_hardware_catalog.py tests/unit/test_source_binding.py \
     tests/integration/test_hardware_scenarios_local.py tests/integration/test_orchestration_source_integrity.py \
-    tests/integration/test_orchestration_timeouts.py                     | tee "$EV/linux-005A.txt"
+    tests/integration/test_orchestration_timeouts.py --basetemp="$BT/005a" | tee "$EV/linux-005A.txt"
 
 # B01–B12, V01–V07, V12–V15  (each test picks its GPUs by UUID; workloads run in fresh processes)
 uv run pytest -rs -m "cuda and not multi_gpu" tests/unit/test_torch_encoders.py tests/integration/test_identity_v2_hardware.py \
     tests/integration/test_numerics_hardware.py tests/integration/test_hardware_validation.py \
-    tests/integration/test_orchestration_hardware.py                     | tee "$EV/hw-1gpu.txt"
+    tests/integration/test_orchestration_hardware.py --basetemp="$BT/hw1"   | tee "$EV/hw-1gpu.txt"
 uv run pytest -rs -m multi_gpu tests/integration/test_identity_v2_hardware.py tests/integration/test_numerics_hardware.py \
-    tests/integration/test_hardware_validation.py                        | tee "$EV/hw-2gpu.txt"
+    tests/integration/test_hardware_validation.py --basetemp="$BT/hw2"      | tee "$EV/hw-2gpu.txt"
 
 # Unit 005-C Linux WSI-integrity acceptance (L01–L07; no GPU)
 uv run pytest -rs tests/integration/test_linux_source_integrity.py tests/unit/test_source_binding.py \
-    tests/integration/test_orchestration_source_integrity.py | tee "$EV/linux-source-integrity.txt"
+    tests/integration/test_orchestration_source_integrity.py --basetemp="$BT/lseries" | tee "$EV/linux-source-integrity.txt"
 
 # B13–B17 progressive stages (1, 2, 4, 8, 16 as the hardware allows; the rest stay BLOCKED)
-uv run pytest -rs tests/integration/test_orchestration_hardware.py      | tee "$EV/hw-stages.txt"
+uv run pytest -rs tests/integration/test_orchestration_hardware.py --basetemp="$BT/stages" | tee "$EV/hw-stages.txt"
 
 # V09–V11  multi-user: run as user-1; the tests drive user-2 through `sudo -n -u $PATHOLOGY_AI_HW_SECOND_USER`
 #          (the operator grants user-1 a sudoers rule limited to running the project interpreter as user-2).
-uv run pytest -rs tests/integration/test_hardware_validation.py -k "v09 or v10 or v11" | tee "$EV/hw-multiuser.txt"
+uv run pytest -rs tests/integration/test_hardware_validation.py -k "v09 or v10 or v11" --basetemp="$BT/multiuser" | tee "$EV/hw-multiuser.txt"
 ```
 
 **Reading results.** Every run ends with a `SPEC-009 validation status` block: BLOCKED BY HARDWARE, BLOCKED BY AUTHORIZATION, BLOCKED BY DEPLOYMENT PREREQUISITES and FAILED are counted apart and are never hardware validation results. The campaign ledger `$PATHOLOGY_AI_HW_EVIDENCE_DIR/budget.json` holds the GPU-seconds, slides, patches and storage charged per test; a test exceeding its declaration fails with `BUDGET`.
 
+**What is enforced, and how (decision 8; spec 009-005 §15).** No hard campaign-wide resource limit exists.
+- *Preventive:* before each test, charged usage + the test's declared maxima must fit the campaign caps; during the test, scenario subprocesses and stage drives are killed when the test's GPU-second allowance (wall time × GPUs held) runs out.
+- *Retrospective detection:* slides, patches and storage are measured **after** the test and fail it when above its declaration; they are not stopped while being written.
+- *Operator discipline required:* one evidence directory for the whole campaign; pytest invocations run one at a time (the ledger is not locked); no manual `pathology-ai-orchestrate` runs counted as campaign work (the production CLI checks only the authorization's validity window and charges nothing).
+
 **Execution order and stop conditions.** Run V14 first; stop on any failure. Then B02 and V01–V03 (device and settings), then B01, B05–B12, then pairwise tests, then the stages. A test failing with a `FINDING-*` class stops the campaign (TASK-009-005 §6): report it; never rerun with changed settings. `BLOCKED BY HARDWARE` rows are listed, never reported as passed.
 
-**Manual orchestration (optional, same composition as the stage tests):**
+### 7.1 GPU subsets for progressive scaling (decision 6)
+
+The reviewer approves, from the inventory, one **compatible GPU subset per stage**: whole (non-MIG), free of other workloads, identical model + compute capability + driver, on one host. The campaign entry lists exactly those GPUs (`models`, salted `uuid_hashes`, `max_gpus`).
+
+**Harness limitation (report finding F-B7).** `tests/hardware_support.gate` selects by `nvidia-smi` index order across the whole host (`any`: the lowest *N* indexes; `identical`: the lowest *N* of the largest same-model group). It does not apply `CUDA_VISIBLE_DEVICES`, the campaign's permitted UUIDs, or whether a GPU is busy. A picked GPU outside the campaign makes the test **FAIL `[AUTHORIZATION]`** instead of being skipped or replaced. Until a reviewed harness change makes selection subset-aware, stages run as intended only when the approved subset is the lowest-index GPUs of the host. Otherwise the affected stages stay unscheduled. Do not work around this with wrappers or by editing the campaign during the session.
+
+**Report for every stage:**
+
+| Column | Content |
+|---|---|
+| Selected | Salted hash, slot index, model, compute capability of each GPU used |
+| Excluded | Each GPU not used and why: busy (other workload), MIG/vGPU, different model, not permitted, failed Tier 2 |
+| Idle | GPUs selected but without a running worker for part of the stage, with the time (from `nvidia-smi dmon` and the supervisor's slot events). On a model-pinned workload, also GPUs left idle by the model constraint |
+
+Stages larger than the approved subset stay **BLOCKED BY HARDWARE** and are reported as unvalidated, never as passed.
+
+### 7.2 Separate benchmark categories (decision 9)
+
+Results are reported in two separate tables and never combined into one throughput or scaling figure:
+
+| Category | Tests | Encoder / workload | What it measures |
+|---|---|---|---|
+| **Orchestration benchmarks** | B13–B17 (stages), V05–V08, V12 | Strict **fixture** v2 encoder (small, random weights) and synthetic MIL | Scheduling, worker start-up, reconciliation, recovery and scaling of the orchestration layer. **Not** model performance |
+| **Real UNI and MIL performance** | B05, B06, B11, B12 (UNI); B07, B09 (MIL); B08's UNI part | UNI `mass100k.b55a5ec` on synthetic tiles/slides; synthetic-cohort MIL | Model throughput, peak VRAM and host memory under `strict-fp32@1` (B12 also against default TF32 settings) |
+
+Both are measured without thresholds (Q-V14); anomalies are investigated.
+
+**Manual orchestration (optional, same composition as the stage tests; outside campaign accounting, see above):**
 
 ```bash
 pathology-ai-orchestrate submit --run "$PAI_RUNS/s2" --pipeline wsi-patch-embedding-uni@2.0.0 \

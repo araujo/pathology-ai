@@ -11,7 +11,7 @@
 
 ## Tier 1 — read-only (no GPU context)
 
-**Unit 005-B operator script:** `.claude/architecture/009-005-B-tier1-inventory.sh` is the concise, copy-paste version of this tier (same rules, plus the protected source namespace and a sanitizer that salts GPU UUIDs and replaces hosts, users, IPs and home paths). The listing below is the full reference.
+**Unit 005-B operator script:** `.claude/architecture/009-005-B-tier1-inventory.sh` is the operator version of this tier. **Version 2 (2026-12-06)** includes the approved read-only addendum: every ancestor of the source and run-root candidates up to `/`, effective write access, ACLs, writable aliases and alternative access paths, mount options, deployment prerequisites, and a `--review` helper for the mandatory manual review of the sanitized file. Its sanitizer salts GPU UUIDs and replaces hosts, users, IPs and home paths, but is not sufficient without that manual review. The listing below is the original reference; where they differ, the script is authoritative.
 
 Run as the validation user. Save the output to one file outside the repository, for example `~/agdx-inventory-$(date -u +%Y%m%dT%H%M%SZ).txt`, and redact it before sharing.
 

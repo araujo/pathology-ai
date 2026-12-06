@@ -1,6 +1,6 @@
 # SPEC-009 Unit 005-B — AGDX Inventory and Deployment Readiness
 
-**Task:** TASK-009-005-B (2026-12-04)
+**Task:** TASK-009-005-B (2026-12-04); review decisions applied 2026-12-06 (§0)
 **Status:** **WAITING FOR OPERATOR INVENTORY.** Repository consolidation is complete. No sanitized Tier 1 inventory has been supplied, so every hardware fact below is **UNVERIFIED**. No hardware information has been inferred or fabricated.
 **Spec:** `.claude/specs/009-005-linux-multi-gpu-validation.md` (decisions in §11.0b)
 **Runbook / checklist / script:** `.claude/architecture/009-agdx-deployment-runbook.md`, `.claude/architecture/009-005-hardware-inventory-checklist.md`, `.claude/architecture/009-005-B-tier1-inventory.sh`
@@ -17,6 +17,23 @@
 | C2 / Phase D | C2 paused; Phase D unstarted |
 
 ---
+
+## 0. Inventory review decisions (2026-12-06)
+
+Repository consolidation: **APPROVED**. Unit 005-B: **WAITING FOR OPERATOR INVENTORY**. G9-GPU-VALIDATION: **PENDING**.
+
+| # | Decision | Applied in |
+|---|---|---|
+| 1 | Commits `d5f6f75`, `3b85857`, `b25ce00` accepted | §2 |
+| 2 | Published history preserved: existing Co-Authored-By trailers are not removed by rewriting; future commits carry none | §2 |
+| 3 | The read-only addendum of §3.3 is approved | Integrated into the Tier 1 script, version 2 (§3.3) |
+| 4 | Inventory assessment extended: ancestors including `/srv` and `/`, effective write access, ACLs and group permissions, writable aliases and alternative source paths, manual review of sanitized evidence | Script v2; runbook §1; §3.2, §6 |
+| 5 | ext4 or XFS required for initial certification run roots and pytest `--basetemp`, as an **operational restriction**; the filesystem guard is not claimed to enforce an allowlist | Runbook §4, §7; F-B1, F-B2 |
+| 6 | Compatible GPU subsets approved for progressive scaling; selected, excluded and idle GPUs reported | Runbook §7.1; F-B4, **F-B7** |
+| 7 | Campaign limits recalculated after the inventory, against the selected test matrix | Runbook §1; §8.5 |
+| 8 | Preventive enforcement distinguished from retrospective detection; no hard campaign-wide enforcement claimed | Runbook §7; §8.3 |
+| 9 | Orchestration benchmarks (fixture encoder) separated from real UNI and MIL performance | Runbook §7.2; F-B3 |
+| 10 | PyTorch/CUDA/driver/compute-capability compatibility verified in the later authorized Tier 2; no dependency change before hardware identification | Runbook §2; §5.2 |
 
 ## 1. Architecture decisions recorded
 
@@ -46,20 +63,24 @@ Recorded in spec 009-005 (status line, §2, §4, §7, §8, §10, §11.0b, §12, 
 | Restricted content in `d5f6f75` (50 files, text only) | No binary, model, checkpoint, embedding (`.npy`/`.npz`), WSI (`.svs`/`.czi`/…), SQLite or pickle file. No token, key or credential pattern (the only `token` hits are SQL `start_token` columns in tests). GPU UUIDs are synthetic test constants (`GPU-00000000-…`, `GPU-11111111-…`). No IP addresses, `/home/<user>` or `/Users/<user>` paths. No raw host inventory |
 | Decision documentation | Committed separately as `3b85857` "SPEC-009: record Unit 005-B architecture decisions" (3 documentation files) |
 | Push | `git push origin main`: **`151304a..3b85857`, fast-forward**. No force. Afterwards `origin/main` = HEAD = `3b85857` |
-| This report | Committed locally after the push; **not pushed**, pending architecture review |
+| This report | Committed as `b25ce00`; accepted 2026-12-06 (decision 1) and published with the 2026-12-06 documentation update by a normal fast-forward push |
+| Trailers | `3b85857` carries a Co-Authored-By trailer; it stays, because published history is not rewritten (decision 2). Commits from `b25ce00` on carry none |
 
 ## 3. Tier 1 inventory: procedure for the operator
 
-Unchanged from the approved script. Run on **every** AGDX host, as the intended validation account:
+Script version 2 (approved addendum integrated, §3.3). Run on **every** AGDX host, as the intended validation account:
 
 ```bash
-bash 009-005-B-tier1-inventory.sh                    # writes ~/pai-tier1-<UTC>.raw.txt (mode 0600)
+PAI_SOURCE_CANDIDATES="/srv/pathology-ai/sources <other WSI locations>" \
+PAI_RUN_CANDIDATES="<local dirs proposed for run roots and --basetemp>" \
+  bash 009-005-B-tier1-inventory.sh                  # writes ~/pai-tier1-<UTC>.raw.txt (mode 0600)
 # review the RAW file on the host; never send it
 PAI_SALT='<private salt>' bash 009-005-B-tier1-inventory.sh --sanitize ~/pai-tier1-<UTC>.raw.txt
-# review the .sanitized.txt by hand (see §3.2), then send ONLY that file
+# edit the .sanitized.txt by hand until this lists nothing identifying (§3.2), then send ONLY that file
+bash 009-005-B-tier1-inventory.sh --review ~/pai-tier1-<UTC>.sanitized.txt
 ```
 
-Use **one salt for all hosts**, so that hashes stay stable and distinct across hosts. Keep the salt with the operator, and reuse it later as `PATHOLOGY_AI_HW_REDACTION_SALT`, because the campaign's `uuid_hashes` must match the harness's `redact()` output. The script creates no CUDA context (NVML queries only), installs nothing, and writes only the raw file.
+Use **one salt for all hosts**, so that hashes stay stable and distinct across hosts. Keep the salt with the operator, and reuse it later as `PATHOLOGY_AI_HW_REDACTION_SALT`, because the campaign's `uuid_hashes` must match the harness's `redact()` output. The script creates no CUDA context (NVML queries only), installs nothing, uses no privilege, and writes only the raw and sanitized files.
 
 ### 3.1 Coverage of the script against TASK §5/§6
 
@@ -81,6 +102,8 @@ Use **one salt for all hosts**, so that hashes stay stable and distinct across h
 | `ulimit -n`, `pid_max`, NTP | yes | `boot_id` (in the checklist) not in the script. Not needed for Tier 1 |
 | Deployment prerequisites | — | `glibc` version (wheels need ≥ 2.28), `uv`/`git`/`python3.12` presence, free space of `$HOME` and candidate dirs, outbound HTTPS reachability are not recorded |
 
+**Version 2 of the script (§3.3) closes every gap in this table**, except the second validation account, which the operator still states, and the services' configuration beyond `is-active`.
+
 ### 3.2 Sanitizer limits (operator must check by hand)
 
 The sanitizer is adequate only together with a manual review. Known limits:
@@ -89,11 +112,19 @@ The sanitizer is adequate only together with a manual review. Known limits:
 3. **Other hostnames are not redacted.** Only the local hostname is replaced. NFS server names (`server:/export` in `findmnt`), Slurm node and partition names, and the institutional domain survive. IP addresses are replaced.
 4. **Group names** in `id` are kept. They may reveal project or institutional names.
 
-**Operator rule:** before sending, search the sanitized file for the real user name(s), hostnames, domain, NFS servers and node names, and replace any hit with a placeholder (`user-N`, `host-B`, `nfs-server-1`, `<domain>`). If in doubt, send less. Never send the raw file or the salt.
+**Operator rule:** before sending, search the sanitized file for the real user name(s), hostnames, domain, NFS servers and node names, and replace any hit with a placeholder (`user-N`, `host-B`, `nfs-server-1`, `<domain>`). If in doubt, send less. Never send the raw file or the salt. Script v2's `--review` lists the candidates, but it only helps. **The operator's manual review is mandatory** (decision 4).
 
-### 3.3 Proposed read-only addendum (requires reviewer approval; not part of the approved script)
+### 3.3 Read-only addendum: APPROVED and integrated (script version 2, 2026-12-06)
 
-These commands close the gaps of §3.1 without leaving Tier 1 rules (no CUDA context, no writes outside the output file, no privilege). **Proposed only; not run, not committed as a script.**
+The addendum below was approved (decision 3) and is now part of `.claude/architecture/009-005-B-tier1-inventory.sh` (`tier1-version 2`), extended per decision 4:
+- **Source candidates** (`PAI_SOURCE_CANDIDATES`, default `/srv/pathology-ai/sources`). Every ancestor up to `/` (owner, group, mode, link count, filesystem, device, mount options, the calling user's effective read/write access by `access(2)`); ACLs on every ancestor and on the content; entries writable by the caller; entries with group/other write bits; entries not owned by `pai-data`; hard-linked files; other mounts of the same device; NFS exports and Samba shares; file capabilities that bypass permissions.
+- **Run-root candidates** (`PAI_RUN_CANDIDATES`, default `$HOME`). The same description plus free space, so that the ext4/XFS restriction can be checked for run roots and `--basetemp`.
+- Root-equivalent groups of the caller, `/tmp` filesystem, every FUSE subtype and the full mount table, scheduler and container services, glibc and tool availability.
+- **`--review <sanitized file>`.** Lists surviving identifiers (the caller's name, short and full hostname, domain, `host:/path` mount sources, group names, scheduler node names, `/home/…` and `/data/…` paths). The sanitizer calls it automatically. The operator edits until nothing identifying remains. Tested locally on a synthetic file: it flagged a uid < 1000 user name the automatic redaction missed, an NFS server name and another user's home path.
+
+Still read-only: no CUDA context, no privilege (`sudo -n -l` lists only), no writes outside the output file. `bash -n` passes. The inventory body uses GNU `stat`/`find`/`findmnt` and therefore runs only on the Linux target; it has not been executed anywhere.
+
+The original proposal, for traceability:
 
 ```bash
 { echo "===== ADDENDUM"; getconf GNU_LIBC_VERSION; ldd --version 2>&1 | head -1
@@ -165,10 +196,11 @@ Consequences, to be **confirmed in Tier 2**, never inferred from Tier 1:
 
 | # | Finding | Effect | Proposed handling |
 |---|---|---|---|
-| F-B1 | `infrastructure/filesystems.py` refuses a **denylist** of network types and unknown (undetectable) types. `tmpfs`, `overlay`, `btrfs`, `zfs`, `virtiofs` and FUSE subtypes not on the list (e.g. `fuse.juicefs`, generic `fuse`) are **accepted**. The spec's "ext4/xfs only" is therefore a deployment rule, not a code guarantee | A misplaced run root or namespace on such a filesystem would not fail closed | Operator verifies every path with `findmnt -T` before the session. Any allowlist change is a separate proposal (no code change authorized) |
-| F-B2 | pytest `tmp_path` defaults to `/tmp`, often `tmpfs`. Most hardware tests and V14 put their run roots under `tmp_path`. The runbook does not set `--basetemp` | V14 would certify tmpfs, not ext4/xfs (S-1) | Runbook amendment at deployment: `--basetemp=$PAI_RUNS/pytest-tmp` (or `TMPDIR`) on ext4/xfs |
-| F-B3 | Stage tests B13–B17 use the strict **fixture** v2 encoder, not UNI. Spec §8 describes "real UNI" stage workloads | Stage throughput and scaling describe orchestration with a small encoder; UNI throughput comes only from B12 (1 GPU) | Record the stage numbers as orchestration measurements; reviewer decides if a UNI stage is wanted (would raise GPU-hours) |
-| F-B4 | Stage jobs are pinned to the model of the first picked GPU (`accelerator_model = gpus[0].name`), while B15–B17 pick `models="any"` | On a heterogeneous host, a 4/8/16 stage could idle the GPUs of other models and under-report scaling | On heterogeneous hosts, restrict `CUDA_VISIBLE_DEVICES` to one identical group per stage |
+| F-B1 (decision 5: operational restriction) | `infrastructure/filesystems.py` refuses a **denylist** of network types and unknown (undetectable) types. `tmpfs`, `overlay`, `btrfs`, `zfs`, `virtiofs` and FUSE subtypes not on the list (e.g. `fuse.juicefs`, generic `fuse`) are **accepted**. The spec's "ext4/xfs only" is therefore a deployment rule, not a code guarantee | A misplaced run root or namespace on such a filesystem would not fail closed | **Decided:** ext4/XFS is an operational restriction for the initial certification (runbook §4). The operator verifies every path with `findmnt -T` before the session; the guard is not claimed to enforce an allowlist |
+| F-B2 | pytest `tmp_path` defaults to `/tmp`, often `tmpfs`. Most hardware tests and V14 put their run roots under `tmp_path`. The runbook does not set `--basetemp` | V14 would certify tmpfs, not ext4/xfs (S-1) | **Done:** every runbook pytest command has its own `--basetemp="$BT/<suite>"`, with `TMPDIR` also on ext4/XFS and checked by `findmnt` (runbook §7) |
+| F-B3 | Stage tests B13–B17 use the strict **fixture** v2 encoder, not UNI. Spec §8 describes "real UNI" stage workloads | Stage throughput and scaling describe orchestration with a small encoder; UNI throughput comes only from B12 (1 GPU) | **Decided (decision 9):** reported as orchestration benchmarks, separate from real UNI and MIL performance (runbook §7.2) |
+| F-B4 | Stage jobs are pinned to the model of the first picked GPU (`accelerator_model = gpus[0].name`), while B15–B17 pick `models="any"` | On a heterogeneous host, a 4/8/16 stage could idle the GPUs of other models and under-report scaling | Report idle GPUs (runbook §7.1). **Correction (2026-12-06):** the earlier advice to restrict `CUDA_VISIBLE_DEVICES` does not work, because the harness ignores it for selection (F-B7) |
+| F-B7 | `tests/hardware_support.gate` → `pick()` selects from **all** host GPUs in `nvidia-smi` index order: `any` rows take the lowest *N* indexes, `identical` rows the lowest *N* of the largest same-model group, `different` the first GPU of the first two models (`visible_gpus()` does not apply `CUDA_VISIBLE_DEVICES`). It ignores the campaign's permitted UUIDs and whether a GPU is busy. A picked GPU outside the campaign makes the test **FAIL `[AUTHORIZATION]`**; a busy one is used anyway | Approved subsets (decision 6) are honoured only when they are the lowest-index GPUs of the host. Otherwise tests fail as misconfigured, or land on other tenants' GPUs | **Needs a reviewed test-harness change before 005-C** (select from GPUs permitted by the campaign, optionally intersected with `CUDA_VISIBLE_DEVICES`; skip as BLOCKED BY HARDWARE when not enough). Not implemented: outside this documentation task. Until then, schedule only stages whose approved subset is the lowest indexes |
 | F-B5 | The production authorization check (`bootstrap.authorization_resolver`) verifies only that the id is in the registry and inside its validity window. Code revision, devices and limits are enforced only by the test harness | Manual `pathology-ai-orchestrate` runs (runbook §7, optional) bypass campaign limits | Keep the manual commands out of the campaign, or charge them by hand. See §8.3 |
 | F-B6 | Fault injection in B17 (`oom-after-commit`, `capacity-after-commit`, `sigbus-after-commit`) is **simulated inside the test worker** | Safe on a shared host (no real disk filling or GPU exhaustion). Validates classification and recovery, not real exhaustion behaviour | State it in the 005-C report |
 
@@ -179,11 +211,11 @@ Consequences, to be **confirmed in Tier 2**, never inferred from Tier 1:
 | Requirement | Enforced by code? | How assessed | Operator responsibility |
 |---|---|---|---|
 | File owned by an account other than the worker's | Yes (`source_binding.protection_problems`) | `getfacl -p` header / `stat` | Files installed as `pai-data` |
-| **Every ancestor** directory owned by another account | Yes (resolved path, every ancestor) | Script stats `/srv/pathology-ai{,/sources}`; addendum adds `/` and `/srv` | `/srv`, `/srv/pathology-ai` root-owned, no group/other write |
+| **Every ancestor** directory owned by another account | Yes (resolved path, every ancestor) | Script v2: every ancestor up to `/`, including `/srv` (owner, group, mode, ACL) | `/srv`, `/srv/pathology-ai` root-owned, no group/other write |
 | No group/other write bit on file or ancestors | Yes. On Linux an ACL's group bits are the mask, so no named ACL entry can grant write | `stat`, `getfacl -R` | `2755` dirs, `0444` files; no `default:` ACL granting `w` |
-| Worker has no write access (`access(W_OK)`), worker not root | Yes | Addendum `find -writable` as the validation user | Validation accounts never root, never owner |
+| Worker has no write access (`access(W_OK)`), worker not root | Yes | Script v2: `[ -w ]` on every ancestor and `find -writable` on the content, as the intended validation user | Validation accounts never root, never owner |
 | Group membership | Partly (code checks ownership and bits, not which groups exist) | `id`; `getent group` | Researchers in `pathology-gpu` (read) only. **Not** in `docker`, `podman`, `lxd`, `libvirt`, `disk`, `sudo`/`wheel`: each is root-equivalent and defeats protection. The `pai-data` account is non-login and not shared with researchers |
-| Writable aliases / alternative paths | **No** (the code checks the path it is given) | Addendum: `findmnt` (bind mounts, other mounts of the same device), hard-link count, `fs.protected_hardlinks` | No writable export of the same data over NFS/SMB with identity mapping to `pai-data` (`all_squash`/`anonuid`, Samba `force user`). No copy of the sources in a researcher-writable tree used as input. No capabilities (`getcap`) granting `CAP_DAC_OVERRIDE` to researcher-run binaries |
+| Writable aliases / alternative paths | **No** (the code checks the path it is given) | Script v2: other mounts of the same device, full mount table, hard-linked files, `fs.protected_hardlinks`, `/etc/exports`, Samba shares, permission-bypassing file capabilities, caller's root-equivalent groups | No writable export of the same data over NFS/SMB with identity mapping to `pai-data` (`all_squash`/`anonuid`, Samba `force user`). No copy of the sources in a researcher-writable tree used as input. No capabilities (`getcap`) granting `CAP_DAC_OVERRIDE` to researcher-run binaries |
 | Local filesystem | Indirectly (binding refuses what it cannot verify) | `stat -f`/`findmnt -T` | Sources on ext4/xfs (Q-V16) |
 | Source immutability during execution | **Detection**, not prevention, for the owner and root | — | §13.1: in-place writes by the owning operator or root are **detected** (`ctime`) before each commit and before finalization, not prevented. **A stable file descriptor alone does not guarantee immutable content.** Prevention covers non-owners only, and only while the permissions above hold. The operator does not modify, replace or `touch` sources while campaigns run |
 
@@ -237,6 +269,8 @@ Fixtures: ST synthetic tiles · SS synthetic slide · SF synthetic slide file ·
 | L06 | 0, Linux | user | generated | — | — | as L01 | as L01 |
 | L07 | 0, Linux | validation user (not owner, not root) | ≥ 1 file in the protected root | — | `/srv/pathology-ai/sources` provisioned by the operator (`pai-data`, `2755`/`0444`) | protected root exists per §6 | provisioning (sudo) not authorized |
 
+**GPU selection constraint (F-B7).** Every multi-GPU row picks by index from all host GPUs: B15–B17, V08, V12 (`any`) the lowest indexes; B03, B08, B14, V05, V07 (`identical`) the lowest indexes of the largest same-model group; B04 (`different`) one GPU of each of the first two models. It is schedulable as intended only if those GPUs are the approved subset, or after a reviewed harness change.
+
 **Explicitly unvalidated regardless of the host:** real cross-driver refusal (Q-V9, unit tests only); power-loss durability (Q-V17); MIG/vGPU/containers (Q-V12); network-hosted WSI sources (Q-V16); multi-node.
 
 **Progressive stages (1/2/4/8/16).** A stage runs only on that many **free, whole, identical** GPUs **on one host**. Stages above the largest such group stay BLOCKED BY HARDWARE and are reported as unvalidated, never as passed. GPUs on different hosts never combine into a stage. Until the inventory arrives, every stage is UNVERIFIED.
@@ -265,7 +299,7 @@ L01–L07 are outside the catalog and the campaign ledger (no GPU, no authorizat
 - **Expected real use** (estimate, to be measured): the H-series are bounded by 1,024 tiles per run (UNI strict on A100/H100-class: roughly 3–15 ms per patch) plus a CPU reference, i.e. minutes per test. The stages use the fixture encoder (F-B3), so their wall time is dominated by worker start-up and the fault plan, far below the 0.5 h per GPU-slot of the spec §8 estimate. A realistic full 16-GPU campaign is likely **well under 10 GPU-hours**, but this is unmeasured.
 - **Storage:** the 25 GiB cap is described as covering environment, checkpoint, stores, ledgers and stress temp, but the ledger charges **only test work directories**. The cap and the charge measure different things.
 
-**Options for the reviewer** (caps are not changed here):
+**Options for the reviewer** (superseded by decision 7, §8.5; kept for traceability):
 (a) Set the caps at approval from the inventory row in §8.1: slides ≥ the declared sum for the host size; GPU-hours ≥ the declared sum (≈ 30 for 16 GPUs); storage relabelled as "test outputs" — **recommended**.
 (b) Keep the caps and accept that B16/B17 may be budget-refused. They would then be reported as FAILED [BUDGET], not as validated.
 (c) Lower per-test declarations (a test change; needs its own review).
@@ -293,6 +327,15 @@ L01–L07 are outside the catalog and the campaign ledger (no GPU, no authorizat
 | Network | PyPI wheels (torch cu13 + NVIDIA libs ≈ 3–5 GB) and UNI 1.2 GB, at install time only | `uv.lock` |
 | People | Operator (sudo) for accounts, group, namespaces, protected sources; 2 validation users; reviewer | Runbook |
 
+### 8.5 Recalculation after the inventory (decision 7)
+
+The caps in the inactive proposal are **not** edited now. After the inventory review, and before the campaign entry is filled:
+1. Fix the **selected test matrix**: the tests admissible on the chosen host and approved GPU subset (§7 rules, F-B7 constraint), minus those the reviewer excludes. Tests that will stay BLOCKED are excluded from the sums.
+2. Sum their declared maxima (`tests/hardware_support.CATALOG`: GPU-seconds, slides, patches, storage). §8.1 gives the sums for the standard host sizes. The selected-matrix sums are recomputed exactly with the same script.
+3. Set each campaign cap to at least that sum, so that admission never refuses a selected test because of the order it runs in. Express `max_storage_gib` as **test outputs charged to the ledger**. Plan the environment, checkpoint, `--basetemp` and admission reserve separately as required free disk (§8.4).
+4. Record declared vs expected use. After the campaign, compare charged usage with the declarations. Usage near a declaration, or an unexpected resource pattern, is investigated (Q-V14).
+5. The caps remain bookkeeping limits with preventive admission and retrospective detection (§8.3), not hard campaign-wide enforcement.
+
 ## 9. Deployment proposal (conditional; nothing executed, engineering authorization stays inactive)
 
 Every bracketed value is filled **from the reviewed inventory**. No server modification is authorized by this task.
@@ -300,10 +343,10 @@ Every bracketed value is filled **from the reviewed inventory**. No server modif
 | Item | Proposal |
 |---|---|
 | Selected host | `host-<X>`: the single host with the **largest group of free, whole (non-MIG), identical GPUs** with CC ≥ 7.5 and an R580+ driver, local ext4/xfs with ≥ 50 GB free, kernel ≥ 5.3. Tie-break: a second GPU model present (B04/V04 A/B part); no scheduler contention. Other hosts are independent installations, assessed later if needed |
-| Approved GPU subset | The identical group, by **salted UUID hash** (`campaign.devices.uuid_hashes`), excluding any GPU with compute apps or MIG/vGPU. `max_gpus` = size of that group (not 16 by default) |
+| Approved GPU subset | One compatible subset per stage (decision 6): the identical group, by **salted UUID hash** (`campaign.devices.uuid_hashes`), excluding any GPU with compute apps or MIG/vGPU. `max_gpus` = size of that group (not 16 by default). Selected, excluded and idle GPUs are reported per stage (runbook §7.1). Until F-B7 is resolved, only subsets that are the host's lowest-index GPUs can be scheduled |
 | Python and dependencies | User-level `uv` and Python 3.12 in the validation user's home; `git checkout <approved commit>`; `uv sync --frozen` (the lockfile is authoritative; `git status` must stay clean); extras `czi` for L05. No system packages, no sudo |
-| PyTorch / CUDA | Locked torch 2.14.1 (CUDA 13.0, cuDNN 9.24, cuBLAS 13.1). Tier 2 confirms runtime, arch list and cuDNN **before** any test. On mismatch: stop and report (no driver or wheel change) |
-| Local directories | Repo `/<local-ext4-or-xfs>/<user-N>/pathology-ai`; run roots `…/pai-runs`; pytest `--basetemp=…/pai-runs/pytest-tmp` (F-B2); UNI `…/pai-runs/checkpoints/uni/` (`0640`); evidence `…/pai-runs/evidence` |
+| PyTorch / CUDA | Locked torch 2.14.1 (CUDA 13.0, cuDNN 9.24, cuBLAS 13.1). The authorized Tier 2 confirms runtime load, driver, `get_arch_list()` vs each GPU's compute capability, and cuDNN **before** any test (runbook §2). No dependency version changes before hardware identification (decision 10). On mismatch: stop and report (no driver or wheel change) |
+| Local directories | All on ext4/XFS (operational restriction, decision 5; verified with `findmnt -T`): repo `/<local-ext4-or-xfs>/<user-N>/pathology-ai`; run roots `…/pai-runs`; pytest `--basetemp=…/pai-runs/pytest-tmp/<suite>` and `TMPDIR=…/pai-runs/tmp` (F-B2); UNI `…/pai-runs/checkpoints/uni/` (`0640`); evidence `…/pai-runs/evidence` |
 | Shared lock namespaces | `/srv/pathology-ai/device-locks` (root:`pathology-gpu`, `2770`) serving GPU allocation **and** storage admission for every participating ledger; `/srv/pathology-ai/runs` (`2770`) for V09–V11 |
 | Protected sources | `/srv/pathology-ai/sources` (`pai-data`:`pathology-gpu`, `2755`/`0444`; ancestors root-owned, not group/other-writable; no write ACLs; no writable alias) per §6 |
 | Permissions | Operator: sudo, provisions the above once. Validation users `user-1`, `user-2`: unprivileged, members of `pathology-gpu` only, never in `docker`/`sudo`/`disk`. `user-1` gets one sudoers rule: run the project interpreter as `user-2` (V09–V11) |
@@ -320,19 +363,20 @@ Every bracketed value is filled **from the reviewed inventory**. No server modif
 ## 10. Remaining blockers and operator actions
 
 **Blocking the inventory assessment**
-1. **Operator:** run the approved script on each AGDX host as the intended validation account; sanitize with one private salt; review by hand per §3.2; send only the `.sanitized.txt` files, each labelled `host-A`, `host-B`, …
+1. **Operator:** run script **version 2** on each AGDX host as the intended validation account, with `PAI_SOURCE_CANDIDATES` (every location where WSI sources would live) and `PAI_RUN_CANDIDATES` (local directories proposed for run roots and `--basetemp`). Sanitize with one private salt, complete the manual review (`--review`, §3.2), and send only the `.sanitized.txt` files, each labelled `host-A`, `host-B`, …
 2. **Operator (statement, not command):** how GPUs are granted (direct login, Slurm, containers); whether the session can hold the chosen GPUs exclusively; which second account would be used for V09–V11; whether outbound HTTPS to PyPI and Hugging Face is allowed.
-3. **Reviewer:** decide whether the read-only addendum (§3.3) is approved to run together with the script.
+3. ~~Reviewer: addendum approval~~: **approved and integrated** (decision 3).
 
 **Blocking deployment (after the inventory)**
 4. Reviewer: authorize 005-B deployment and Tier 2.
-5. Reviewer: choose the campaign caps (§8.2) and approve the filled campaign entry.
-6. Reviewer: accept the runbook amendments for F-B2 (`--basetemp`) and F-B4 (identical stage subsets).
+5. Reviewer: approve the recalculated caps (§8.5) and the filled campaign entry.
+6. ~~Runbook amendments for F-B2 and stage subsets~~: **done** (runbook §4, §7, §7.1, §7.2).
+6a. **Reviewer: authorize a test-harness change for F-B7** (subset-aware GPU selection) before any stage whose approved subset is not the host's lowest-index GPUs. Not implemented here.
 7. Operator (sudo, after authorization): group, accounts, namespaces, protected source root, sudoers rule.
 8. Operator: UNI gated access (for the UNI tests); the tier C transfer authorization if wanted.
 9. Reviewer: authorize Unit 005-C for certification runs, including L01–L07.
 
-**Open for the reviewer (no decision taken here):** F-B1 (filesystem allowlist), F-B3 (UNI in stages), F-B5 (manual orchestration outside the campaign).
+**Open for the reviewer (no decision taken here):** F-B5 (manual orchestration outside the campaign; runbook now states it is uncharged), F-B7 (harness GPU selection). F-B1 and F-B3 are handled by decisions 5 and 9 (operational restriction; separate benchmark categories). A code-level filesystem allowlist and a UNI-based stage remain possible future proposals, not requirements.
 
 ## 11. Restrictions honoured
 

@@ -1,6 +1,6 @@
 # SPEC-009 Unit 005 — Linux and Multi-GPU Validation
 
-**Status:** **Unit 005-A APPROVED (2026-12-04; commit `d5f6f75`).** Unit 005-B **Tier 1 inventory AUTHORIZED** (TASK-009-005-B); 005-B deployment and Tier 2 runtime inventory **not authorized**; Unit 005-C (hardware certification) **not authorized**. Q-V5, Q-V6, Q-V8, Q-V9, Q-V12, Q-V14 … Q-V17 decided (§11.0b). Hardware execution and real-UNI execution have not happened. Gate G9-GPU-VALIDATION is **PENDING**.
+**Status:** **Unit 005-A APPROVED (2026-12-04; commit `d5f6f75`).** Unit 005-B **Tier 1 inventory AUTHORIZED** (TASK-009-005-B); 005-B deployment and Tier 2 runtime inventory **not authorized**; Unit 005-C (hardware certification) **not authorized**. Q-V5, Q-V6, Q-V8, Q-V9, Q-V12, Q-V14 … Q-V17 decided (§11.0b). Repository consolidation APPROVED; inventory review decisions 1–10 (2026-12-06) applied in the 005-B report §0, the runbook and Tier 1 script v2; 005-B WAITING FOR OPERATOR INVENTORY. Hardware execution and real-UNI execution have not happened. Gate G9-GPU-VALIDATION is **PENDING**.
 **Unit 005-A report:** `.claude/reports/009-005-A-implementation-report.md` (TASK-009-005-A).
 **Unit 005-B report:** `.claude/reports/009-005-B-inventory-report.md` (TASK-009-005-B; Tier 1 inventory and deployment readiness).
 **Parent:** SPEC-009 §10, Unit 005 (all CUDA items; conditions S-1, S-8, I-1, I-2, N-1 … N-3, N-7, O-G1 … O-G5)
