@@ -1,3 +1,6 @@
 == before
 c2-binding.json 14fd2818ceec5c424f17700473d07c2c713567066ab866ceb72ff377bf0d3039  bound files matching pins: 11/11
 smoke listing identical to a680a938 (200 files)
+== after
+c2-binding.json 14fd2818ceec5c424f17700473d07c2c713567066ab866ceb72ff377bf0d3039  bound files matching pins: 11/11
+smoke listing identical to a680a938 (200 files)

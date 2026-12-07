@@ -54,3 +54,19 @@ Format check, first run (ruff 0.17.1 also formats Python code fences inside Mark
   recorded "ruff format --check (230 files)". 230 is mypy's source-file count; `ruff format
   --check .` covers 333 files today (232 Python + 101 Markdown), so the recorded figure does not
   describe a full-tree ruff format check, and this Markdown finding was not reported then.
+
+Full-suite run 1 (after the corrections; outputs kept as review-run1-default.txt,
+review-run1-extended.txt, review-run1-integrity.txt):
+  default:  1 failed, 1327 passed, 97 skipped in 608.20s
+  extended: 1 failed, 1376 passed, 48 skipped in 663.45s
+  integrity before and after: C2 11/11, c2-binding.json 14fd2818...3039; smoke listing identical
+
+______ test_core_has_no_hardcoded_dataset_vendor_model_or_target[domain] _______
+E   AssertionError: .../domain/dataset_contract.py matches surgen
+tests/architecture/test_dependency_rules.py:190: AssertionError
+
+  Cause: the new image_id_for docstring named the historical dataset ("the historical SurGen
+  stores"). The architecture rule forbids dataset names in domain/ports/application (the same
+  rule as the 2026-12-06 I-1 violation). The docstring was reworded ("stores extracted before
+  this rule existed, e.g. through the cohort/1 adapter"); no logic changed. Both suites were
+  then rerun in full (review-default.txt, review-extended.txt, review-integrity.txt).

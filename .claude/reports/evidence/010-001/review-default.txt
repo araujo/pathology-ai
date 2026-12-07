@@ -1,12 +1,12 @@
 ============================= test session starts ==============================
 platform darwin -- Python 3.12.13, pytest-9.1.1, pluggy-1.7.0
-rootdir: /Users/gustavo.araujo/ufsc/pathology-ai
+rootdir: ~/ufsc/pathology-ai
 configfile: pyproject.toml
 testpaths: tests
 plugins: anyio-4.15.1
 collected 1425 items
 
-tests/architecture/test_dependency_rules.py ............F............... [  1%]
+tests/architecture/test_dependency_rules.py ............................ [  1%]
 ................................................................         [  6%]
 tests/contract/test_api_contracts.py ............................        [  8%]
 tests/contract/test_checkpoint_publication.py ..............             [  9%]
@@ -99,29 +99,12 @@ tests/unit/test_torch_encoders.py ........................s.             [ 97%]
 tests/unit/test_validation_prediction_job.py .................           [ 98%]
 tests/unit/test_wsi_inventory.py .....................                   [100%]
 
-=================================== FAILURES ===================================
-______ test_core_has_no_hardcoded_dataset_vendor_model_or_target[domain] _______
-
-layer = 'domain'
-
-    @pytest.mark.parametrize("layer", ["domain", "ports", "application"])
-    def test_core_has_no_hardcoded_dataset_vendor_model_or_target(layer: str) -> None:
-        for path in _modules(layer):
-            text = path.read_text(encoding="utf-8").lower()
-            for pattern in CORE_FORBIDDEN:
->               assert not re.search(pattern, text), f"{path} matches {pattern}"
-E               AssertionError: /Users/gustavo.araujo/ufsc/pathology-ai/domain/dataset_contract.py matches surgen
-E               assert not <re.Match object; span=(6546, 6552), match='surgen'>
-E                +  where <re.Match object; span=(6546, 6552), match='surgen'> = <function search at 0x1067e37e0>('surgen', '"""the canonical, task-agnostic dataset manifest (`pathology-ai.dataset/1`; spec-010, adr-010a).\n\na dataset manifes...eclared,\n        image_id_rule=imageidrule.lowercase_v1,\n        slides=slides,\n        limitations=notes,\n    )\n')
-E                +    where <function search at 0x1067e37e0> = re.search
-
-tests/architecture/test_dependency_rules.py:190: AssertionError
 ------------- SPEC-009 validation status (never counted as passed) -------------
 BLOCKED BY HARDWARE: 39
 BLOCKED BY AUTHORIZATION: 0
 BLOCKED BY DEPLOYMENT PREREQUISITES: 0
 BLOCKED BY PLATFORM: 1
-FAILED: 1
+FAILED: 0
 =========================== short test summary info ============================
 SKIPPED [1] tests/contract/test_reader_conformance.py:182: real fixture not configured: set PATHOLOGY_AI_WSI_FIXTURE_CZI (see 003-imaging-fixture-inventory)
 SKIPPED [1] tests/contract/test_reader_conformance.py:182: real fixture not configured: set PATHOLOGY_AI_WSI_FIXTURE_SVS (see 003-imaging-fixture-inventory)
@@ -218,4 +201,4 @@ SKIPPED [1] tests/integration/test_surgen_cohort_manifest.py:77: set PATHOLOGY_A
 SKIPPED [1] tests/unit/test_source_binding.py:269: BLOCKED BY PLATFORM: Linux
 SKIPPED [2] tests/unit/test_source_binding.py:385: real fixture not configured: set PATHOLOGY_AI_WSI_FIXTURE_SVS
 SKIPPED [1] tests/unit/test_torch_encoders.py:296: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
-============ 1 failed, 1327 passed, 97 skipped in 608.20s (0:10:08) ============
+================= 1328 passed, 97 skipped in 612.32s (0:10:12) =================

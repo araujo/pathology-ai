@@ -253,11 +253,38 @@ Changed (Unit 010-001 tests, not baseline tests): the expected derivation in `te
 
 ### 10.6 Validation evidence
 
-@@VALIDATION@@
+Production code changed (R-1, R-3), so every check was rerun. Evidence: `.claude/reports/evidence/010-001/review-*.txt`. In these files the home directory was replaced by `~`; nothing else was edited.
+
+| Run | Environment | Result |
+|---|---|---|
+| Static | `ruff check .`; `ruff format --check .` (333 files: 232 Python + 101 Markdown); `mypy` strict | clean; clean; no issues in 230 source files |
+| Full suite run 1 (`review-run1-*`) | default / extended | **1 failed**, 1327 passed, 97 skipped / **1 failed**, 1376 passed, 48 skipped. The failure was `test_core_has_no_hardcoded_dataset_vendor_model_or_target[domain]`: the new docstring named the historical dataset. The docstring was reworded with no logic change, and everything was rerun |
+| **Final default** (`review-default.txt`) | No optional roots | **1328 passed, 97 skipped**, 0 failed (612 s) |
+| **Final extended** (`review-extended.txt`) | Same six variables as the 2026-12-06 extended run: `PATHOLOGY_AI_SURGEN_UPSTREAM`, `PATHOLOGY_AI_SURGEN_LEGACY`, `PATHOLOGY_AI_SMOKE_E2E_ROOT`, `PATHOLOGY_AI_SMOKE_E2E_LISTING` (`009-smoke-e2e-listing-a680a938.sha256`), `PATHOLOGY_AI_WSI_FIXTURE_CZI`, `PATHOLOGY_AI_WSI_FIXTURE_SVS` | **1377 passed, 48 skipped**, 0 failed (644 s) |
+| Integrity (`review-integrity.txt`), before and after both final runs | — | C2: `c2-binding.json` `14fd2818ceec5c424f17700473d07c2c713567066ab866ceb72ff377bf0d3039`, **11/11** bound files match their pins. Smoke E2E tree: listing **identical** to `a680a938` (200 files). The historical smoke pipeline was not rerun |
+
+Reconciliation: default 1322 + 6 = 1328 passed, skips unchanged at 97. Extended 1371 + 6 = 1377 passed, skips unchanged at 48, same fixture configuration as the 2026-12-06 extended run, so these two extended runs are comparable with each other. Neither is comparable with the 005-A extended record. In the extended run the SurGen manifest v1 rebuild (`test_surgen_cohort_manifest.py`), the smoke-artifact verification, storage-format preservation, the SPEC-009 goldens and both real-fixture tests ran; no opt-in test was skipped. First-run failures of the review, and the note on the 2026-12-06 architecture violation (raw output not kept at the time), are in `review-first-run-failures.txt`. The 2026-12-06 evidence files are unchanged.
 
 ### 10.7 Diff review against `c8aa285`
 
-@@DIFF@@
+`git diff c8aa285` plus untracked files, reviewed file by file:
+
+| Group | Files | Review |
+|---|---|---|
+| Modified, additive only | `cli.py` (`dataset_main`, +209/−0), `domain/errors.py` (6 error classes), `pyproject.toml` (one `[project.scripts]` entry) | No removed line; no dependency added |
+| Modified, governance | `.claude/architecture/project-roadmap.md` (authorized roadmap + two status lines), `.claude/specs/009-multi-gpu-execution-architecture.md` (P-1 … P-4 decision log) | As authorized |
+| New code | `domain/dataset_contract.py`, `domain/task_binding.py`, `application/dataset_service.py`, `infrastructure/dataset_sources.py`, `infrastructure/format_support.py` | Unit 010-001 scope; no GPU, inventory, grant, harness, reader, identity, numerics, MIL or cohort module touched |
+| New tests | `tests/dataset_support.py`, `tests/{unit,contract,integration}/test_dataset_*`, `test_task_binding.py`, `test_hybrid_split.py`, `test_surgen_dataset_adapter.py` | Synthetic data, or the committed SurGen manifest read-only |
+| New documents | SPEC-010, ADR-010A, ADR-010B, `010-dataset-contract.md`, TASK-010-001, readiness assessment, this report, `evidence/010-001/` (text logs only) | — |
+| Excluded / absent | Datasets, WSIs, checkpoints, embeddings, credentials, binaries | None in the change set (checked by file type). No home path or host name in committed files |
+| Unchanged | `projects/**` (C2-bound files included), `tests/fixtures/spec009/*`, every file existing at `c8aa285` other than the five above | `git status` |
+
+**Commit history.** `a1e05ae` (*"Readiness assessment done"*, 10:30, already on `origin/main`) was committed and pushed by the owner during the first full-suite run of this review. It is a snapshot of the work in progress. At that commit:
+- `domain/dataset_contract.py` still holds the docstring that fails `test_core_has_no_hardcoded_dataset_vendor_model_or_target[domain]`;
+- `review-default.txt` is the complete run-1 default output, with the failure; `review-extended.txt` and `review-integrity.txt` are partial run-1 outputs. The final files replace them under the same names, and the run-1 outputs are kept as `review-run1-*`;
+- `review-default.txt` line 3 contains the local home path (pytest `rootdir`).
+
+Main had no commit with Unit 010-001 passing until the local commit *"SPEC-010: implement canonical multi-tissue dataset foundation"*, which carries the docstring fix, the final evidence (home path replaced by `~`) and this report. The diff above was reviewed against `c8aa285` over both commits. History was not rewritten and nothing was force-pushed.
 
 ### 10.8 Documents updated
 

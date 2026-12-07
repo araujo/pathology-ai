@@ -143,8 +143,8 @@ def image_id_for(slide_id: str, rule: ImageIdRule, namespace: str | None = None)
     the namespace and the slide id enter it: paths, roots, labels, tasks and the dataset version
     never do. Any change to this definition is a new rule name, never a new meaning of this one.
 
-    `lowercase@1`: the lowercased slide id. Kept for image ids already in use (the historical
-    SurGen stores); it is not namespace-qualified.
+    `lowercase@1`: the lowercased slide id. Kept for image ids already in use (stores extracted
+    before this rule existed, e.g. through the `cohort/1` adapter); it is not namespace-qualified.
     """
     if rule is ImageIdRule.NAMESPACED_V1:
         return _namespaced(slide_id, namespace)
