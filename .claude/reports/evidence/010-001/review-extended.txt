@@ -1,0 +1,51 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.13, pytest-9.1.1, pluggy-1.7.0
+rootdir: /Users/gustavo.araujo/ufsc/pathology-ai
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1
+collected 1425 items
+
+tests/architecture/test_dependency_rules.py ............F............... [  1%]
+................................................................         [  6%]
+tests/contract/test_api_contracts.py ............................        [  8%]
+tests/contract/test_checkpoint_publication.py ..............             [  9%]
+tests/contract/test_cohort_sources.py .................                  [ 10%]
+tests/contract/test_dataset_documents.py .....                           [ 10%]
+tests/contract/test_embedding_store.py ..................                [ 12%]
+tests/contract/test_identity_v2.py ..........................            [ 14%]
+tests/contract/test_job_ledger.py ................                       [ 15%]
+tests/contract/test_local_wsi_inventory.py ..........                    [ 15%]
+tests/contract/test_mil_checkpoints.py ..........                        [ 16%]
+tests/contract/test_orchestration_processes.py ....................      [ 17%]
+tests/contract/test_port_conformance.py .                                [ 18%]
+tests/contract/test_reader_conformance.py ...s.......................... [ 20%]
+.....s.                                                                  [ 20%]
+tests/contract/test_reader_contracts.py ............                     [ 21%]
+tests/contract/test_storage_locking.py ........................          [ 23%]
+tests/integration/test_c2_pilot_tools.py ........................        [ 24%]
+tests/integration/test_cohort_inventory_pilot.py ...                     [ 25%]
+tests/integration/test_cohort_split_handover.py ....                     [ 25%]
+tests/integration/test_czi_reader.py ...................                 [ 26%]
+tests/integration/test_dataset_formats.py ......                         [ 27%]
+tests/integration/test_dataset_onboarding.py .......                     [ 27%]
+tests/integration/test_declarative_v2.py ...................             [ 28%]
+tests/integration/test_embedding_pipeline.py ..........................  [ 30%]
+tests/integration/test_foundation_pipeline.py .............              [ 31%]
+tests/integration/test_hard_kill_recovery.py .......                     [ 32%]
+tests/integration/test_hardware_scenarios_local.py .........             [ 32%]
+tests/integration/test_hardware_validation.py sssssssssssssss            [ 33%]
+tests/integration/test_identity_v2_hardware.py sss                       [ 34%]
+tests/integration/test_identity_v2_pipeline.py ...........               [ 34%]
+tests/integration/test_linux_source_integrity.py sssssss                 [ 35%]
+tests/integration/test_mil_identity_v2.py .......                        [ 35%]
+tests/integration/test_mil_training.py ..............                    [ 36%]
+tests/integration/test_numerics_hardware.py ssssssss                     [ 37%]
+tests/integration/test_numerics_mil_v2.py .........                      [ 37%]
+tests/integration/test_numerics_v2_pipeline.py ............              [ 38%]
+tests/integration/test_orchestration_completion.py .............         [ 39%]
+tests/integration/test_orchestration_devices.py ...............          [ 40%]
+tests/integration/test_orchestration_hardware.py sssss                   [ 41%]
+tests/integration/test_orchestration_recovery.py ....................... [ 42%]
+....                                                                     [ 43%]
+tests/integration/test_orchestration_source_integrity.py 

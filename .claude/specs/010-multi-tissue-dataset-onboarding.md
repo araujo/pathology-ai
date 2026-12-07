@@ -1,0 +1,285 @@
+# SPEC-010 — Multi-Tissue Dataset Onboarding and Generic Training Framework
+
+**Status:** Accepted with conditions (2026-12-06).
+- G10-ARCHITECTURE: **APPROVED WITH CONDITIONS** (2026-12-06). D-1 … D-12 as recommended in report §12; D-13 … D-15 decided as recorded in §17.
+- Unit 010-001: implemented and consolidated (report `.claude/reports/010-001-multi-tissue-foundation.md`, §10). G10-DATASET: **APPROVED WITH CONDITIONS** (2026-12-07); deviations I-1 approved, I-2 approved with conditions; conditions C-D1 … C-D5 recorded in §18 and verified; **final approval pending**.
+- Units 010-002 … 010-006: not authorized.
+**Priority:** P0 (the researcher release now precedes AGDX hardware certification)
+**Dependencies:** SPEC-003 (readers), SPEC-004 (preprocessing), SPEC-005/006 (embeddings), SPEC-007 (MIL), SPEC-008 (governance patterns; protocol unchanged), SPEC-009 Units 001–004 and 005-A (storage, identity, numerics, orchestration)
+**Decisions:** ADR-010A (canonical dataset contract and task binding), ADR-010B (independent researcher instances and project isolation)
+**Assessment:** `.claude/reports/010-readiness-assessment.md`
+**Baseline:** `main` at `c8aa285fb1f17e7d5d3d35d0f2a3a5f9036beeb3` (accepted as the current published baseline, 2026-12-06)
+**Repository:** `pathology-ai`
+
+## 1. Context
+
+The project priority has changed: the immediate objective is a generic digital-pathology framework that researchers use independently to train models on different tissues and diseases.
+
+AGDX is reached through notebooks with a terminal, not SSH. Each researcher runs an independent logical instance of the framework in their assigned environment. There is no central application, API, web server or experiment-management service.
+
+**Baseline carried forward.**
+
+| Item | State |
+|---|---|
+| SPEC-009 Units 001–004 | Approved |
+| Unit 005-A | Approved and published |
+| Units 005-B, 005-C | **Deferred until the researcher deployment phase.** AGDX inventory is not a prerequisite for SPEC-010 or SPEC-011 development |
+| F-B7 (hardware-harness GPU selection) | **Mandatory correction before hardware certification.** Not resolved in SPEC-010: it does not block a framework contract (report §13) |
+| G9-GPU-VALIDATION | **PENDING**. Deferral does not certify NVIDIA execution |
+| SPEC-008 C2 | Paused (2/5 pinned); Phase D unstarted |
+| Default identity version | 1 |
+| SurGen | Historical scientific baseline; not retrained |
+
+The readiness assessment found that the framework core is already dataset-, tissue- and task-agnostic (report §2–§3). What is missing is the researcher-facing layer: a canonical dataset contract, the binding of labels to a task, an official-split-preserving split strategy, a project contract, broader WSI format coverage, and an execution model for notebooks (report §4).
+
+## 2. Objectives
+
+1. A canonical, task-agnostic dataset manifest that a researcher writes without changing source code.
+2. Explicit task binding: labels become classes in exactly one reviewed place; nothing is inferred.
+3. Patient-level leakage prevention and preservation of official splits.
+4. A research project contract that composes dataset, task, preprocessing, patching, encoder, MIL, training, metrics, resources and artifact directories.
+5. Isolation between independent projects and between independent researcher instances.
+6. Format coverage for the target datasets, each format backed by a tested fixture.
+7. The contracts SPEC-011 needs (`make init / validate / train / evaluate / report`), without implementing SPEC-011.
+8. SurGen kept as a supported historical baseline, with every SPEC-008 and C2-bound artifact unchanged.
+
+## 3. Scope
+
+### In scope
+
+- `pathology-ai.dataset/1` and its loader, validator and builder.
+- Task binding: label field, mapping, exclusions, missing-label policy, patient-label inheritance, filters.
+- Split strategy `official-test+group-stratified@1`.
+- Generators: orchestration slide list, MIL label table, split table.
+- Read-only adapter `cohort/1` → `dataset/1`.
+- `pathology-ai.research-project/1` and the project CLI.
+- Generic pyramidal TIFF and multi-level / JPEG 2000 Aperio SVS conformance.
+- Independent-instance execution defaults and preflight.
+- Multilabel MIL and ordinal classification, after the first release.
+
+### Out of scope
+
+- SPEC-011: Makefile, project templates, report rendering, researcher documentation site.
+- AGDX inventory, deployment, hardware validation and any NVIDIA workload.
+- Dataset, checkpoint or WSI downloads. Real-cohort training.
+- SurGen retraining; any change to SPEC-008 protocol values, the C2 binding or the files it lists.
+- A change of the default identity version, or of any SPEC-009 gate condition.
+- New encoders, new MIL architectures, survival or regression endpoints, segmentation.
+- DICOM WSI.
+- Cross-researcher coordination of GPUs and storage (the managed SPEC-009 deployment covers that and needs an operator).
+- F-B7 and any other change to the hardware-validation harness.
+
+## 4. Architectural principles
+
+- **P1 — Facts and interpretation are separate.** A dataset records what exists. A task decides what it means (ADR-010A).
+- **P2 — Nothing is inferred.** Missing labels, patient identities, formats, spacing and classes fail closed with typed errors. Declared exceptions are recorded as limitations.
+- **P3 — Official splits are preserved, never repaired.**
+- **P4 — Reuse before redesign.** `cohort/1`, `mil-dataset/1`, `mil-split/1`, compatibility policies, MIL architectures, metrics, stores and orchestration are used as they are.
+- **P5 — Configuration, not code.** No dataset-specific business rule enters `domain`, `application`, `infrastructure` or `plugins`.
+- **P6 — Independent instances.** No shared service, no shared lock namespace, no administrator (ADR-010B).
+- **P6a — Granted devices only.** An instance uses only the GPUs the notebook environment grants explicitly. It never assumes access to every physical GPU on the host; with no explicit grant it has none (ADR-010B D3, finding F-10-1).
+- **P7 — Hardware claims need hardware.** SPEC-010 does not relax N-4, N-5, N-6, Q-N6 or I-6.
+- **P8 — Thin wrappers.** Makefiles and notebooks call the CLIs; no scientific value lives in them.
+
+## 5. Dataset contract
+
+Normative detail: ADR-010A D1, D4, D6, D7; report §5.2–§5.3.
+
+| Field | Required | Notes |
+|---|---|---|
+| `dataset_id`, `version` | yes | Tokens; the pair names the dataset |
+| `provenance.source`, `.license`, `.access_terms` | yes | Recorded, not judged |
+| `roots` | yes | Named roots, bound to paths at run time |
+| `slides` table + `slides_sha256` | yes | CSV; pinned |
+| `label_fields` | yes (may be empty for inference-only datasets) | Name, level (`slide` / `patient`), kind (`categorical`) |
+| `official_split` | no | Source partition names → `train` / `validation` / `test` |
+| `patient_identity` | yes | `declared` or `slide_is_patient` (with fixed limitation) |
+| `image_id_rule` | yes | `namespaced@1` (new datasets), `lowercase@1` (image ids already in use, e.g. SurGen) or `column` (ADR-010A D6, C-D2) |
+| Row: `slide_id`, `patient_id`, `root`, `path`, `format` | yes | `patient_id` may be empty only under `slide_is_patient` |
+| Row: `sha256` | before extraction | Verified by the WSI inventory |
+| Row: `tissue`, `specimen`, `site` | no | Free tokens; filters reference them explicitly |
+| Row: `label.<field>` | per `label_fields` | Raw values; empty = missing |
+| Row: `official_partition` | when `official_split` is present | |
+| Row: `annotation.path`, `.sha256`, `.format` | no | Referenced, not consumed in R1 |
+
+Several slides per patient are supported. A patient spanning two official partitions is refused (`GROUP_LEAKAGE`).
+
+## 6. Scientific-task contract
+
+Normative detail: ADR-010A D3, D5; report §6.
+
+| Item | Binary | Multiclass | Multilabel | Ordinal |
+|---|---|---|---|---|
+| R1 | **yes** | **yes** | no (010-005) | no (010-006, ADR first) |
+| Target | one categorical label field | one categorical field | several fields or a set field | one ordered field |
+| Class mapping | raw → 2 classes, negative first, `positive_class` second | raw → K ≥ 2 classes | per label | raw → ordered levels |
+| Head | 1 logit | K logits | L logits | to be decided |
+| Loss | `bce-with-logits` | `cross-entropy` | per-label BCE | to be decided |
+| Prediction | `slide-prediction/1`, positive-class score | softmax over K | per-label sigmoid (new schema version) | to be decided |
+| Metrics | existing binary report | existing macro report | per-label + macro (new) | QWK and ordinal metrics (new) |
+
+Rules:
+- The task type is declared, never derived from the data. No substitution between types.
+- An ordinal endpoint declared as multiclass is accepted as written and reported as "unordered multiclass; ordinal metrics not computed".
+- Unsupported types fail at `validate` (`UNSUPPORTED_TASK`).
+- Head, loss, prediction format and metrics are derived from the task by the existing code and recorded in the experiment identity.
+
+## 7. Research project contract
+
+`pathology-ai.research-project/1` (Unit 010-002). One YAML file per project:
+
+```yaml
+schema: pathology-ai.research-project/1
+project_id: breast-cancer-her2
+display_name: HER2 status from H&E (research)
+intended_use: research
+dataset: {path: ../datasets/my-breast, roots: {wsi: ${WSI_ROOT}}}   # roots may come from env
+task: {...}                       # §6 / ADR-010A D3
+filters: {tissue: [breast], specimen: [ffpe]}
+split: {strategy: group-stratified@1, seed: 7, fractions: {train: 0.6, validation: 0.2, test: 0.2}}
+extraction:
+  pipeline: wsi-patch-embedding-uni@1.0.0
+  overrides: [[plan, target_spacing_um, 0.5], [plan, max_patches, 20000]]
+  encoder_checkpoint: {path: ${UNI_CHECKPOINT}, sha256: <pinned>}
+  identity_version: 1             # default unchanged (N-4)
+mil:
+  architecture: attention-mil
+  hyperparameters: {...}
+  training: {...}                 # existing mil-experiment-config training block
+evaluation: {selection_metric: validation_loss, report: [auroc, balanced_accuracy]}
+resources: {device: cpu, gpus: 0, cpu_workers: 4, disk_reserve: 10GiB}
+artifacts: {root: ./artifacts, embedding_cache: ../../cache/embeddings}
+```
+
+Rules:
+- Unknown keys are errors. Every path is relative to the project file or comes from a named environment variable; paths never enter a digest.
+- The project generates the existing `mil-experiment-config` document and loads it through the existing loader unchanged.
+- `device: cuda` is refused at `validate` until G10-RELEASE-GPU (§11).
+- The CLI `pathology-ai-project` exposes `init`, `validate`, `plan`, `extract`, `train`, `evaluate`, `report`, each with JSON output and a non-zero exit code on refusal. These are the targets SPEC-011's Makefile wraps one-to-one.
+
+## 8. Isolation and notebook execution
+
+Normative detail: ADR-010B. Summary:
+
+- Each researcher instance has its own root, private lock namespace (`<instance>/locks`), optional embedding cache and projects.
+- Device and storage coordination applies inside one instance only. Cross-researcher exclusivity must come from the notebook environment's GPU grant and storage quota. Without that, sharing is unsupported.
+- Only explicitly granted GPUs are used (`CUDA_VISIBLE_DEVICES`, or an instance-local grant file); with neither, zero GPUs. `nvidia-smi` listing a GPU is never a grant. Project files never name physical GPUs; a request above the granted count is refused.
+- WSI sources must be on supported local filesystems (SPEC-009 Q-V16); remote sources are open decision D-13.
+- Work roots must be local POSIX filesystems; network filesystems are refused; `tmpfs`/`overlay` need an explicit acknowledgement.
+- Outputs outside the project root are refused. The embedding cache is read by verified compatibility, never by name.
+
+**Deployment prerequisites (to be confirmed by each researcher; UNVERIFIED for AGDX):** a writable local work root with enough space for stores; Python 3.12 with `uv` (no administrator); the `openslide` / `czi` / `embedding` extras installed from wheels; the encoder checkpoint present locally with its licence accepted by the researcher; datasets present locally with their licence and access terms recorded.
+
+## 9. Implementation units
+
+| Unit | Title | Depends on | Gate | Release |
+|---|---|---|---|---|
+| **010-001** | Multi-tissue foundation: `dataset/1`, task binding, hybrid split, generators, `cohort/1` adapter, `pathology-ai-dataset` | — | G10-DATASET | R1 |
+| **010-002** | Research project contract and `pathology-ai-project` | 010-001 | G10-PROJECT | R1 |
+| **010-003** | Format conformance: generic pyramidal TIFF, multi-level and JPEG 2000 SVS, spacing metadata | D-5 | G10-FORMATS | R1 (at least one format) |
+| **010-004** | Independent instance execution and preflight, including the explicit GPU grant (F-10-1) | 010-002 | G10-INSTANCE | R1 |
+| 010-005 | Multilabel MIL | 010-001 | G10-MULTILABEL | after R1 |
+| 010-006 | Ordinal classification (ADR first) | ADR | G10-ORDINAL | after R1 |
+
+Unit 010-001 is specified in `.claude/prompts/010-001-multi-tissue-foundation.md`. Units 010-002 … 010-006 get their own task documents after G10-DATASET.
+
+## 10. Dependency graph
+
+```text
+           ┌──────────────┐
+           │   010-001    │ dataset/1, binding, splits, adapter
+           └──────┬───────┘
+         ┌────────┼──────────────┐
+         ▼        ▼              ▼
+     010-002   010-005        (010-006 ADR)
+         │                       │
+         ▼                       ▼
+     010-004                  010-006
+         │
+ 010-003 ┤ (independent; needs D-5)
+         ▼
+  G10-RELEASE-CPU ──(+ G9-GPU-VALIDATION + N-6 authorization)──▶ G10-RELEASE-GPU
+```
+
+## 11. Acceptance gates (gate ledger)
+
+| Gate | Criteria | Status | Conditions |
+|---|---|---|---|
+| G10-ARCHITECTURE | Spec, ADR-010A/B and the assessment reviewed; D-1 … D-15 decided | **APPROVED WITH CONDITIONS** (2026-12-06) | D-1 … D-12 as recommended (report §12), D-13 … D-15 (§17); C-D1 … C-D5 (§18, recorded 2026-12-07) |
+| G10-DATASET | 010-001 acceptance (task document §8) | **APPROVED WITH CONDITIONS** (2026-12-07); conditions verified, **final approval pending** | I-1 approved; I-2 approved with conditions; C-D2, C-D3, C-D5 verified in Unit 010-001; C-D1, C-D4 recorded as requirements (report 010-001 §10) |
+| G10-PROJECT | Two synthetic projects run validate → report end to end on CPU; isolation tests pass | PENDING | Must meet C-D1, C-D4 and the C-D5 propagation (§18) |
+| G10-FORMATS | Per format: conformance suite passes on an authorized real fixture; matrix updated | PENDING | |
+| G10-INSTANCE | Preflight refuses every detectable unsupported configuration (ADR-010B table); an instance never selects an ungranted GPU (fake inventories, no CUDA); two instances run concurrently without interference | PENDING | F-10-1; C-D1, C-D4 |
+| G10-RELEASE-CPU | DATASET, PROJECT, INSTANCE, and at least one non-CZI format SUPPORTED | PENDING | C-D1: separate from GPU release |
+| G10-RELEASE-GPU | RELEASE-CPU **and** F-B7 corrected **and** 005-B/005-C completed in the researcher deployment phase, with a scope covering the notebook environment (D-14) **and** G9-GPU-VALIDATION **and** a scientific-CUDA authorization (N-6) | PENDING; outside SPEC-010 | C-D1 |
+| G9-GPU-VALIDATION (SPEC-009) | Hardware validation | **PENDING** | Not changed by SPEC-010 |
+
+Every gate also requires the cross-cutting criteria of report §11.2: SurGen and C2-bound bytes unchanged, SPEC-009 goldens reproduced, default identity version 1, suite counts recorded with environment, dependency rules unchanged.
+
+## 12. Testing strategy
+
+Report §11.3 is normative. Synthetic fixtures and existing authorized local fixtures only (Gen-CZI, F-CZI-01, F-SVS-01 opt-in). No real-cohort training. New tests cover: multiple independent projects, tissue filters, label mappings, formats, patient-level split integrity, official split preservation, missing/invalid labels, unsupported formats, binary and multiclass, artifact isolation, reproducibility, compatible embedding reuse, concurrent independent experiments, and SurGen regression.
+
+## 13. SPEC-011 interface (prepared, not implemented)
+
+| `make` target (SPEC-011) | SPEC-010 command |
+|---|---|
+| `make setup` | `uv sync --extra …` (environment only) |
+| `make init PROJECT=x` | `pathology-ai-project init --project projects/x` |
+| `make validate PROJECT=x` | `pathology-ai-project validate …` (dataset, binding, formats, checksums, environment, devices, storage) |
+| `make train PROJECT=x` | `pathology-ai-project extract …` then `train …` |
+| `make evaluate PROJECT=x` | `pathology-ai-project evaluate …` |
+| `make report PROJECT=x` | `pathology-ai-project report …` (JSON + Markdown facts; rendering is SPEC-011) |
+
+The Makefile passes the project path and nothing else.
+
+## 14. Constraints and governance
+
+- Only authorized units are implemented (Unit 010-001 so far). No commit or push without the owner. No Co-Authored-By trailers.
+- No AGDX inventory, deployment, NVIDIA workload, downloads or real-cohort training.
+- No change to SPEC-008 protocol values, `c2-binding.json` or any file it lists; C2 stays paused, Phase D unstarted.
+- No change to the default identity version or to SPEC-009 gate conditions. G9-GPU-VALIDATION stays PENDING.
+- AGDX facts are deployment prerequisites, not development prerequisites: every unit is developed and accepted on the engineering host with synthetic fixtures and fake GPU inventories.
+- Each new public dataset needs its own licence and data-permission record before any download (SPEC-008 pattern).
+
+## 15. Open decisions
+
+Report §12, D-1 … D-15; review decisions of 2026-12-06 in report §13. The most consequential is **D-1**: with CUDA scientific execution prohibited, the first release can be accepted on CPU, but cohort-scale foundation-model extraction on AGDX needs G9-GPU-VALIDATION.
+
+## 17. Decisions D-13 … D-15 (G10-ARCHITECTURE, 2026-12-06)
+
+**D-13 — Remote storage.** Local WSI sources are approved for R1. Remote WSI support stays deferred until a concrete dataset or deployment requirement justifies it. The local-filesystem requirements for writable artifact roots, ledgers and locks are preserved. Unsupported filesystems are never enabled silently.
+
+**D-14 — Notebook and container certification.** The hardware certification scope is revisited during the researcher deployment phase and must cover the actual notebook execution environment. Bare-metal certification is never represented as certification of containerized, MIG or vGPU environments. Certification is neither expanded nor executed now.
+
+**D-15 — Explicit GPU grants.** Approved for independent researcher instances; F-10-1 is implemented in Unit 010-004 (not 010-001). Requirements:
+- never default to every physical GPU on the host; no explicit grant means zero available GPUs;
+- requests exceeding the effective grant are rejected;
+- `CUDA_VISIBLE_DEVICES` is respected, including empty and disabled (`-1`) values;
+- a researcher configuration or grant file never expands an environment-imposed restriction; several restrictions combine by intersection;
+- a grant file is not, by itself, proof of exclusive GPU ownership or administrator authorization; the trust boundary between the framework and the notebook resource allocator is documented;
+- the SPEC-009 operator-managed execution mode is preserved;
+- no silent fallback from CUDA to CPU;
+- synthetic GPU inventories for development and tests; real hardware validation stays deferred.
+
+**Finding disposition.** F-B7: mandatory before SPEC-009 hardware certification. F-10-1: mandatory in Unit 010-004. Neither blocks Unit 010-001.
+
+## 18. Conditions C-D1 … C-D5 (architecture review; recorded 2026-12-07)
+
+The architecture reviewer issued these conditions with G10-ARCHITECTURE; they were first persisted here at the Unit 010-001 implementation review. Verification: report 010-001 §10.
+
+| ID | Condition | Recorded in | Unit 010-001 | Later units |
+|---|---|---|---|---|
+| **C-D1** Execution and release boundaries | CPU functional acceptance and scientific GPU release are separate gates. AGDX inventory is not a prerequisite for SPEC-010/011 development. Scientific CUDA execution stays prohibited until hardware validation and scientific authorization. F-B7 is mandatory before hardware certification. F-10-1 belongs to Unit 010-004 | §11, §17; ADR-010B D9 | Met: CPU only, no CUDA path, no GPU or inventory change, F-B7 and F-10-1 untouched | 010-002 refuses `device: cuda`; 010-004 implements F-10-1 |
+| **C-D2** Slide identity | Deterministic, namespace-qualified slide→image rule that keeps the slide id, yields a valid existing `ImageId`, separates datasets and case-sensitive ids, survives relocation, detects collisions, ignores labels and tasks, preserves historical SurGen identities; inputs, encoding, digest length, collisions, versioning and namespace/version consequences documented; `ImageId` grammar unchanged | ADR-010A D6; reference §1.1 | Met by `namespaced@1`; SurGen keeps `lowercase@1` | — |
+| **C-D3** Dataset and task independence | Dataset records facts and raw labels; bindings interpret. Bindings reuse verified embeddings under existing identity and compatibility rules. Task labels and class mappings never enter embedding identities. Label inheritance, missing-label policies and exclusions preserved | ADR-010A D1, D3, conditions | Met; verified with two distinct bindings over identical encoder inputs | 010-002 reuses stores only through verification and the compatibility key (ADR-010B D5) |
+| **C-D4** Researcher isolation | Independent instances only; no centralized service, API, container orchestration or shared experiment manager. Private lock namespaces give no cross-researcher GPU or storage coordination. Never assume access to every physical GPU | ADR-010B D9 | Met: nothing of the kind introduced | Requirements for 010-002 and 010-004 (ADR-010B D9) |
+| **C-D5** Scientific integrity | Without patient ids: explicit `slide_is_patient`; leakage not checkable; no patient-level independence claim; slide-level and patient-level metrics distinguished; limitations kept through serialization and binding, and retainable downstream; no historical schema changed, a separate digest-bound document where needed | ADR-010A D4; reference §2 | Met within the unit: `bound-dataset/1` records `patient_identity` and `metric_unit`, and must carry both limitations; SPEC-007 labels point at it (`label_source_version` = `bound_id`) | **010-002**: experiment records and reports must carry the bound-dataset digest, its limitations and `metric_unit`, and label metrics as slide-level; no patient-level metric is reported until a patient-aggregation unit exists (D-9) |
+
+## 16. Deliverables
+
+- `.claude/specs/010-multi-tissue-dataset-onboarding.md` (this document)
+- `.claude/adr/010A-canonical-dataset-contract.md`, `.claude/adr/010B-independent-researcher-instances.md`
+- `.claude/reports/010-readiness-assessment.md`
+- `.claude/prompts/010-001-multi-tissue-foundation.md`, `.claude/architecture/010-dataset-contract.md`, `.claude/reports/010-001-multi-tissue-foundation.md`
+- `.claude/architecture/project-roadmap.md` (updated)

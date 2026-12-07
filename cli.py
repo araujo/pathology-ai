@@ -885,6 +885,215 @@ def _pilot_command(args: argparse.Namespace, manifest: CohortManifest) -> dict[s
     return summary
 
 
+# --------------------------------------------------------------- datasets (SPEC-010 Unit 001)
+
+DATASET_NOTICE = (
+    "Dataset onboarding only: facts and their binding to a task. No model was run and no image "
+    "was decoded. Labels become classes only through the declared binding; nothing is inferred."
+)
+
+
+def _load_dataset_any(path: Path) -> object:
+    """A dataset directory (`dataset.yaml` + table) or a written `dataset-manifest.json`."""
+    from infrastructure.dataset_sources import (
+        DESCRIPTOR_FILE,
+        MANIFEST_FILE,
+        load_dataset,
+        read_dataset_manifest,
+    )
+
+    if path.is_dir() and (path / DESCRIPTOR_FILE).exists():
+        return load_dataset(path)
+    if path.is_dir():
+        return read_dataset_manifest(path / MANIFEST_FILE)
+    return read_dataset_manifest(path)
+
+
+def _bound_summary(bound: object) -> dict[str, object]:
+    from collections import Counter
+
+    from domain.task_binding import BoundDataset
+
+    assert isinstance(bound, BoundDataset)
+    eligible = bound.eligible()
+    return {
+        "bound_id": bound.bound_id,
+        "bound_digest": bound.digest,
+        "dataset": bound.dataset_ref,
+        "dataset_digest": bound.dataset_digest,
+        "task": f"{bound.binding.task.task_id}@{bound.binding.task.version}",
+        "task_type": bound.binding.task.task_type.value,
+        "classes": list(bound.binding.task.classes),
+        "label_field": bound.binding.label_field,
+        "records": len(bound.records),
+        "eligible": len(eligible),
+        "patients": len({r.patient_id for r in eligible}),
+        "excluded": dict(
+            sorted(Counter(r.reason for r in bound.records if r.reason is not None).items())
+        ),
+        "classes_eligible": {
+            c: sum(r.label == c for r in eligible) for c in bound.binding.task.classes
+        },
+        "partitions": dict(
+            sorted(Counter(r.partition.value for r in eligible if r.partition).items())
+        ),
+        "derivation": dict(bound.derivation),
+        "label_source": bound.dataset_ref,
+        "label_source_version": bound.bound_id,
+        "limitations": list(bound.limitations),
+    }
+
+
+def dataset_main(argv: Sequence[str] | None = None) -> int:
+    """`pathology-ai-dataset`: validate a task-agnostic dataset manifest, bind it to a task and
+    generate the slide list, label table and split table the existing stages consume."""
+    parser = argparse.ArgumentParser(
+        prog="pathology-ai-dataset",
+        description="Dataset onboarding (SPEC-010). Research use.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    root_arg = {"type": _root_binding, "action": "append", "default": [], "metavar": "NAME=PATH"}
+    val = sub.add_parser("validate", help="validate a dataset; optionally check its files")
+    val.add_argument("--dataset", type=Path, required=True)
+    val.add_argument("--root", **root_arg)  # type: ignore[arg-type]
+    val.add_argument("--check-files", action="store_true", help="existence and content format")
+    val.add_argument("--verify-checksums", action="store_true", help="full-file SHA-256")
+    val.add_argument("--out", type=Path, help="directory; writes dataset-manifest.json once")
+    des = sub.add_parser("describe", help="counts by patient, partition, tissue, label value")
+    des.add_argument("--dataset", type=Path, required=True)
+    bnd = sub.add_parser("bind", help="bind a dataset to a task and split request")
+    bnd.add_argument("--dataset", type=Path, required=True)
+    bnd.add_argument("--binding", type=Path, required=True)
+    bnd.add_argument("--out", type=Path, help="directory; writes the bound dataset and split once")
+    coh = sub.add_parser("from-cohort", help="read-only projection of a cohort/1 manifest")
+    coh.add_argument("--manifest", type=Path, required=True)
+    coh.add_argument("--root", required=True, help="root name the image files live under")
+    coh.add_argument("--format", required=True, help="declared image format code")
+    coh.add_argument("--license", required=True, help="licence of the images and labels")
+    coh.add_argument("--access-terms", required=True, help="data access / use terms")
+    coh.add_argument("--out", type=Path, help="directory; writes dataset-manifest.json once")
+    sl = sub.add_parser("slide-list", help="extraction slide list of the eligible slides")
+    sl.add_argument("--dataset", type=Path, required=True)
+    sl.add_argument("--bound", type=Path, required=True)
+    sl.add_argument("--root", **root_arg)  # type: ignore[arg-type]
+    sl.add_argument("--out", type=Path, required=True)
+    lt = sub.add_parser("label-table", help="SPEC-007 label table over finalized stores")
+    lt.add_argument("--bound", type=Path, required=True)
+    lt.add_argument("--stores", type=Path, required=True, help="CSV with image_id,store_id")
+    lt.add_argument("--out", type=Path, required=True)
+    st = sub.add_parser("split-table", help="SPEC-007 split table (imported or hybrid splits)")
+    st.add_argument("--bound", type=Path, required=True)
+    st.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        report = _dataset_command(args)
+    except DomainError as exc:
+        parser.exit(3, f"pathology-ai-dataset: {exc.code}: {exc}\n")
+    json.dump({"notice": DATASET_NOTICE, **report}, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+def _dataset_command(args: argparse.Namespace) -> dict[str, object]:
+    from collections import Counter
+
+    from application.dataset_service import DatasetService
+    from bootstrap import build_image_backends
+    from domain.dataset_contract import DatasetManifest, from_cohort
+    from domain.mil import GENERATED_STRATEGY
+    from infrastructure.cohort_sources import read_manifest
+    from infrastructure.dataset_sources import (
+        load_binding,
+        load_store_map,
+        read_bound,
+        write_bound,
+        write_dataset_manifest,
+        write_table_once,
+    )
+    from infrastructure.format_support import FORMAT_SUPPORT, require_known
+    from infrastructure.mil_config import LABEL_COLUMNS
+    from infrastructure.wsi_inventory import sha256_file
+
+    service = DatasetService(FORMAT_SUPPORT)
+    if args.command == "from-cohort":
+        projected = from_cohort(
+            read_manifest(args.manifest),
+            root=args.root,
+            image_format=require_known(args.format),
+            license=args.license,
+            access_terms=args.access_terms,
+        )
+        summary = service.describe(projected)
+        if args.out is not None:
+            summary["written"] = str(write_dataset_manifest(args.out, projected))
+        return summary
+    if args.command in ("label-table", "split-table"):
+        bound = read_bound(args.bound)
+        if args.command == "label-table":
+            rows = DatasetService.label_table(bound, load_store_map(args.stores))
+            sha = write_table_once(args.out, LABEL_COLUMNS, rows)
+            return {
+                "bound_id": bound.bound_id,
+                "rows": len(rows),
+                "written": str(args.out),
+                "sha256": sha,
+                "label_source": bound.dataset_ref,
+                "label_source_version": bound.bound_id,
+            }
+        rows = DatasetService.split_table(bound)
+        sha = write_table_once(args.out, ("slide_id", "partition"), rows)
+        return {
+            "bound_id": bound.bound_id,
+            "rows": len(rows),
+            "written": str(args.out),
+            "sha256": sha,
+        }
+
+    dataset = _load_dataset_any(args.dataset)
+    assert isinstance(dataset, DatasetManifest)
+    if args.command == "describe":
+        return service.describe(dataset)
+    if args.command == "validate":
+        summary = service.describe(dataset)
+        if args.check_files or args.verify_checksums:
+            checker = DatasetService(
+                FORMAT_SUPPORT, build_image_backends(), lambda p: sha256_file(p)[0]
+            )
+            checks = checker.check_files(
+                dataset, dict(args.root), verify_checksums=args.verify_checksums
+            )
+            summary["files"] = {
+                "checked": len(checks),
+                "checksums": dict(sorted(Counter(c.checksum for c in checks).items())),
+                "detected_formats": dict(
+                    sorted(Counter(c.detected_format or "<none>" for c in checks).items())
+                ),
+            }
+        if args.out is not None:
+            summary["written"] = str(write_dataset_manifest(args.out, dataset))
+        return summary
+    if args.command == "bind":
+        binding, split = load_binding(args.binding)
+        bound = DatasetService.bind(dataset, binding, split)
+        summary = _bound_summary(bound)
+        if args.out is not None:
+            written = {
+                "dataset": str(write_dataset_manifest(args.out, dataset)),
+                "bound": str(write_bound(args.out, bound)),
+            }
+            if split.strategy != GENERATED_STRATEGY:
+                table = args.out / "split.csv"
+                rows = DatasetService.split_table(bound)
+                write_table_once(table, ("slide_id", "partition"), rows)
+                written["split"] = str(table)
+            summary["written"] = written
+        return summary
+    bound = read_bound(args.bound)
+    rows = service.slide_list(dataset, bound, dict(args.root))
+    sha = write_table_once(args.out, ("image_id", "source", "sha256"), rows)
+    return {"bound_id": bound.bound_id, "rows": len(rows), "written": str(args.out), "sha256": sha}
+
+
 # --------------------------------------------------------------- orchestration (SPEC-009 Unit 004)
 
 _UNITS = {"": 1, "B": 1, "KIB": 2**10, "MIB": 2**20, "GIB": 2**30, "TIB": 2**40}

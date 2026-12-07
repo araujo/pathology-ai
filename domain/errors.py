@@ -589,6 +589,51 @@ class PilotSelectionError(CohortError):
     code = "PILOT_SELECTION"
 
 
+# --------------------------------------------------------------- datasets (SPEC-010 Unit 001)
+
+
+class DatasetContractError(DomainError, ValueError):
+    """A dataset manifest (`pathology-ai.dataset/1`) or task binding is malformed or internally
+    inconsistent."""
+
+    code = "DATASET_CONTRACT"
+
+
+class LabelMappingError(DatasetContractError):
+    """A raw label value is neither mapped to a class nor explicitly excluded, or a mapping names
+    a class outside the task vocabulary. Nothing is inferred."""
+
+    code = "LABEL_MAPPING"
+
+
+class PatientIdentityError(DatasetContractError):
+    """A patient identifier is missing or inconsistent. Patient identity is declared, never
+    derived from file names or slide identifiers."""
+
+    code = "PATIENT_IDENTITY"
+
+
+class PatientLabelInheritanceError(DatasetContractError):
+    """A patient-level label would be applied to each of a patient's slides without the binding
+    declaring that inheritance."""
+
+    code = "PATIENT_LABEL_INHERITANCE"
+
+
+class UnsupportedTaskError(DatasetContractError):
+    """The task type is not supported by this release. It is never substituted by another type
+    (for example ordinal by multiclass, or multilabel by several binary tasks)."""
+
+    code = "UNSUPPORTED_TASK"
+
+
+class DatasetFormatError(DatasetContractError):
+    """A slide's declared image format is unknown, differs from its detected content, or no
+    installed reader supports it."""
+
+    code = "DATASET_FORMAT"
+
+
 # --------------------------------------------------------------- orchestration (SPEC-009 Unit 004)
 
 

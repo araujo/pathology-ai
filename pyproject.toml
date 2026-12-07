@@ -35,6 +35,7 @@ pathology-ai-embed = "cli:embed_main"
 pathology-ai-mil = "cli:mil_main"
 pathology-ai-cohort = "cli:cohort_main"
 pathology-ai-orchestrate = "cli:orchestrate_main"
+pathology-ai-dataset = "cli:dataset_main"
 
 [dependency-groups]
 dev = [

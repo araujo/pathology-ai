@@ -7,6 +7,7 @@
 - G9-NUMERICS: **APPROVED WITH CONDITIONS** (2026-12-03; conditions N-1 … N-12 in §12).
 - G9-ORCHESTRATION: **APPROVED WITH CONDITIONS** (2026-12-04; conditions O-G1 … O-G6 in §12), for the validated macOS CPU/MPS engineering environment.
 - Accepted: Units 001–004. Unit 004 is committed as `151304a` (accepted as the commit of record, Q-V13). Unit 005 (`.claude/specs/009-005-linux-multi-gpu-validation.md`) is split into 005-A (local safeguards and the executable hardware suite: **APPROVED 2026-12-04; commit `d5f6f75`**), 005-B (target-host inventory and execution: **Tier 1 inventory AUTHORIZED**; deployment and Tier 2 runtime inventory not authorized) and 005-C (Linux and progressive validation; hardware certification) (**not authorized**). Q-V5 … Q-V17 decided (spec 009-005 §11.0b). G9-GPU-VALIDATION is PENDING.
+- **2026-12-06 (priority change):** `c8aa285` accepted as the published baseline; 005-B and 005-C **deferred until the researcher deployment phase**; F-B7 is a mandatory correction before hardware certification (§12, P-1 … P-4). SPEC-010 takes priority.
 - **Multi-GPU execution: NO-GO.**
 **Priority:** P1
 **Dependencies:** SPEC-005 (embedding store), SPEC-006 (foundation-model runtime), SPEC-007 (MIL training and checkpoints), SPEC-008 (protocol values unchanged)
@@ -463,6 +464,15 @@ Unit 004 is accepted for the validated macOS CPU/MPS engineering environment. O-
 | Q-V15 | The fresh-process-per-job architecture is kept. Reusable workers are deferred until real performance measurements justify a separate proposal |
 | Q-V16 | WSI sources must reside on supported local filesystems. Remote source support is revisited in SPEC-010 |
 | Q-V17 | Power-loss durability remains a documented limitation |
+
+**Priority-change decisions (SPEC-010 review, 2026-12-06)**
+
+| # | Decision |
+|---|---|
+| P-1 | Commit `c8aa285` is accepted as the current published baseline |
+| P-2 | Units 005-B and 005-C are **deferred until the researcher deployment phase**. AGDX inventory is not a prerequisite for SPEC-010 or SPEC-011 development |
+| P-3 | **F-B7** (hardware-harness GPU selection ignores `CUDA_VISIBLE_DEVICES`, campaign UUIDs and busy GPUs; report 009-005-B §6) is a **mandatory correction before hardware certification**. It is not resolved during SPEC-010 unless it directly blocks a required framework contract (assessed: it does not; report 010 §13) |
+| P-4 | G9-GPU-VALIDATION remains **PENDING**. Deferral certifies nothing |
 
 **Commit of record (2026-12-04).** The review asked for one local commit, *"SPEC-009: implement multi-worker orchestration and completion safeguards"*. On consolidation, Unit 004 was found already committed by the owner as `151304a` (*"Added infra specs"*, 2026-12-04) and pushed to `origin/main`.
 - The content of `151304a` passed the consolidation checks (Unit 004 report §15.2).

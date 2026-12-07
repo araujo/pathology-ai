@@ -1,0 +1,56 @@
+TASK-010-001 implementation review (2026-12-07): first-run failures, preserved verbatim.
+
+Earlier first-run failure (2026-12-06, implementation):
+  tests/architecture/test_dependency_rules.py::test_core_has_no_hardcoded_dataset_vendor_model_or_target
+  failed on the first draft, which placed the format vocabulary (zeiss-czi, aperio-svs, ...) in
+  the domain. The rule was kept and the vocabulary moved to infrastructure/format_support.py
+  (report section 4, deviation I-1). The raw pytest output of that run was not saved at the time;
+  this note and report section 4 are the only record. Nothing here reconstructs it.
+
+Review run 1 (after the domain corrections, before updating tests), command:
+  uv run pytest -q -x tests/unit/test_dataset_contract.py tests/unit/test_task_binding.py \
+    tests/unit/test_hybrid_split.py tests/contract/test_dataset_documents.py \
+    tests/integration/test_dataset_formats.py tests/integration/test_surgen_dataset_adapter.py \
+    tests/integration/test_dataset_onboarding.py
+
+    def test_generated_split_records_no_assignment(tmp_path: Path) -> None:
+        b = bind(dataset(tmp_path), *binding(tmp_path))
+        assert all(r.partition is None for r in b.records)
+>       assert dict(b.derivation) == {
+            "filtered_out": "0",
+            "seed": "7",
+            "strategy": "group-stratified@1",
+        }
+E       AssertionError: assert {'filtered_ou...ed': '7', ...} == {'filtered_ou...stratified@1'}
+E         Left contains 2 more items:
+E         {'metric_unit': 'slide', 'patient_identity': 'declared'}
+
+tests/unit/test_task_binding.py:199: AssertionError
+FAILED tests/unit/test_task_binding.py::test_generated_split_records_no_assignment
+1 failed, 31 passed in 6.28s
+
+  Cause: an intended contract change (C-D5 facts added to the derivation). The test is a Unit
+  010-001 test written on 2026-12-06, not a baseline test; its expected dictionary was extended
+  with the two new keys. No test that exists at c8aa285 was edited.
+
+Review run 2 (new C-D3 test, first run), command:
+  uv run pytest -q tests/integration/test_dataset_onboarding.py tests/integration/test_surgen_dataset_adapter.py
+
+E       KeyError: 'early'
+tests/dataset_support.py:134: KeyError
+FAILED tests/integration/test_dataset_onboarding.py::test_two_tasks_reuse_the_same_verified_embeddings
+1 failed, 8 passed in 21.63s
+
+  Cause: test authoring error. The helper's default mapping only knows the synthetic class
+  names; the test now passes an explicit mapping {"early": "early", "late": "late"}.
+
+Format check, first run (ruff 0.17.1 also formats Python code fences inside Markdown):
+  unformatted: File would be reformatted
+     --> .claude/prompts/010-001-multi-tissue-foundation.md:64:1
+  1 file would be reformatted, 332 files already formatted
+
+  Cause: the design sketches in TASK-010-001 section 5 were fenced as `python` but are not
+  formatted code. Their fences were relabelled `text`; no content changed. The 2026-12-06 report
+  recorded "ruff format --check (230 files)". 230 is mypy's source-file count; `ruff format
+  --check .` covers 333 files today (232 Python + 101 Markdown), so the recorded figure does not
+  describe a full-tree ruff format check, and this Markdown finding was not reported then.
