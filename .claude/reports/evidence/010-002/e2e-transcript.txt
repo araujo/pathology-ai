@@ -1,0 +1,604 @@
+$ pathology-ai-project init --project <binary>
+exit 0
+{
+ "command": "init",
+ "project": "synthetic-binary@1",
+ "status": "initialized",
+ "created": [
+  ".project",
+  "checkpoints",
+  "datasets",
+  "predictions",
+  "reports",
+  "runs",
+  "splits",
+  "stores"
+ ]
+}
+$ pathology-ai-project validate --project <binary>
+exit 0
+{
+ "command": "validate",
+ "project": "synthetic-binary@1",
+ "config_id": "pai-projcfg-ce0bcdebf9021fafc60b47e31d928552",
+ "science_id": "pai-science-9d852b5e7bb927df6a59b53fbebe21cf",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "extraction_blockers": []
+}
+$ pathology-ai-project plan --project <binary>
+exit 0
+{
+ "command": "plan",
+ "project": "synthetic-binary@1",
+ "config_id": "pai-projcfg-ce0bcdebf9021fafc60b47e31d928552",
+ "science_id": "pai-science-9d852b5e7bb927df6a59b53fbebe21cf",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "next": "extract",
+ "steps": [
+  {
+   "stage": "init",
+   "status": "done"
+  },
+  {
+   "stage": "extract",
+   "status": "missing",
+   "slides": 22,
+   "blockers": [],
+   "cache_candidates": 0,
+   "note": "a finalized store whose run identity equals this extraction's is reused without re-encoding (project store root first, then the read-only cache); candidates are verified only during extract"
+  },
+  {
+   "stage": "train",
+   "status": "missing"
+  },
+  {
+   "stage": "evaluate",
+   "status": "missing"
+  },
+  {
+   "stage": "report",
+   "status": "missing"
+  }
+ ]
+}
+$ pathology-ai-project extract --project <binary>
+exit 0
+{
+ "command": "extract",
+ "project": "synthetic-binary@1",
+ "config_id": "pai-projcfg-ce0bcdebf9021fafc60b47e31d928552",
+ "science_id": "pai-science-9d852b5e7bb927df6a59b53fbebe21cf",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "reused_index": false,
+ "slides": 22,
+ "stores": {
+  "created": 22
+ },
+ "index_digest": "1af6a3992338ff56e688e6011981e256d34373ca9286af5bfa435096860f6c45"
+}
+$ pathology-ai-project train --project <binary>
+exit 0
+{
+ "command": "train",
+ "project": "synthetic-binary@1",
+ "config_id": "pai-projcfg-ce0bcdebf9021fafc60b47e31d928552",
+ "science_id": "pai-science-9d852b5e7bb927df6a59b53fbebe21cf",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-439b91b0825ac1a83de4750a15666163",
+ "checkpoint_id": "pai-milckpt-2e17d1521588c7ef1b9aa71395dbcf46",
+ "reused_checkpoint": false,
+ "epochs_run": 30,
+ "best_epoch": 29,
+ "mil_dataset_digest": "82d6d955e0822258a226b751ced4a3dba308117e07f091b4471d7f25745cf7b6",
+ "split_id": "pai-split-7b8bc1f5ccf5d8caef89c84198b88906"
+}
+$ pathology-ai-project evaluate --project <binary>
+exit 0
+{
+ "command": "evaluate",
+ "project": "synthetic-binary@1",
+ "config_id": "pai-projcfg-ce0bcdebf9021fafc60b47e31d928552",
+ "science_id": "pai-science-9d852b5e7bb927df6a59b53fbebe21cf",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-439b91b0825ac1a83de4750a15666163",
+ "partitions": {
+  "validation": {
+   "slides": 4,
+   "metric_unit": "slide",
+   "metrics": {
+    "auroc": {
+     "value": 1.0,
+     "reason": null
+    },
+    "balanced_accuracy": {
+     "value": 1.0,
+     "reason": null
+    },
+    "accuracy": {
+     "value": 1.0,
+     "reason": null
+    }
+   }
+  },
+  "test": {
+   "slides": 4,
+   "metric_unit": "slide",
+   "metrics": {
+    "auroc": {
+     "value": 1.0,
+     "reason": null
+    },
+    "balanced_accuracy": {
+     "value": 1.0,
+     "reason": null
+    },
+    "accuracy": {
+     "value": 1.0,
+     "reason": null
+    }
+   }
+  }
+ },
+ "reused_evaluation": false
+}
+$ pathology-ai-project report --project <binary>
+exit 0
+{
+ "command": "report",
+ "project": "synthetic-binary@1",
+ "config_id": "pai-projcfg-ce0bcdebf9021fafc60b47e31d928552",
+ "science_id": "pai-science-9d852b5e7bb927df6a59b53fbebe21cf",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-439b91b0825ac1a83de4750a15666163",
+ "report": "artifacts/reports/pai-milexp-439b91b0825ac1a83de4750a15666163/pai-projcfg-ce0bcdebf9021fafc60b47e31d928552.json",
+ "markdown": "artifacts/reports/pai-milexp-439b91b0825ac1a83de4750a15666163/pai-projcfg-ce0bcdebf9021fafc60b47e31d928552.md",
+ "limitations": 3
+}
+$ pathology-ai-project plan --project <binary>
+exit 0
+{
+ "command": "plan",
+ "project": "synthetic-binary@1",
+ "config_id": "pai-projcfg-ce0bcdebf9021fafc60b47e31d928552",
+ "science_id": "pai-science-9d852b5e7bb927df6a59b53fbebe21cf",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "next": null,
+ "steps": [
+  {
+   "stage": "init",
+   "status": "done"
+  },
+  {
+   "stage": "extract",
+   "status": "reusable",
+   "stores": 22,
+   "index": "artifacts/runs/extractions/pai-extract-39f68dbc2e57b155d0ea022681c316f2-pai-slides-9518e05229a72d99.json"
+  },
+  {
+   "stage": "train",
+   "status": "reusable",
+   "experiment_identity": "pai-milexp-439b91b0825ac1a83de4750a15666163",
+   "mil_dataset_digest": "82d6d955e0822258a226b751ced4a3dba308117e07f091b4471d7f25745cf7b6",
+   "split_id": "pai-split-7b8bc1f5ccf5d8caef89c84198b88906"
+  },
+  {
+   "stage": "evaluate",
+   "status": "done"
+  },
+  {
+   "stage": "report",
+   "status": "done"
+  }
+ ]
+}
+$ pathology-ai-project init --project <multiclass>
+exit 0
+{
+ "command": "init",
+ "project": "synthetic-multiclass@1",
+ "status": "initialized",
+ "created": [
+  ".project",
+  "checkpoints",
+  "datasets",
+  "predictions",
+  "reports",
+  "runs",
+  "splits",
+  "stores"
+ ]
+}
+$ pathology-ai-project validate --project <multiclass>
+exit 0
+{
+ "command": "validate",
+ "project": "synthetic-multiclass@1",
+ "config_id": "pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06",
+ "science_id": "pai-science-75769b6a3709dc1a73515521d6a73ddf",
+ "extraction_id": "pai-extract-72d23e16cf9b9a7329dff0ee5f35c796",
+ "execution_status": "engineering",
+ "extraction_blockers": []
+}
+$ pathology-ai-project plan --project <multiclass>
+exit 0
+{
+ "command": "plan",
+ "project": "synthetic-multiclass@1",
+ "config_id": "pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06",
+ "science_id": "pai-science-75769b6a3709dc1a73515521d6a73ddf",
+ "extraction_id": "pai-extract-72d23e16cf9b9a7329dff0ee5f35c796",
+ "execution_status": "engineering",
+ "next": "extract",
+ "steps": [
+  {
+   "stage": "init",
+   "status": "done"
+  },
+  {
+   "stage": "extract",
+   "status": "missing",
+   "slides": 24,
+   "blockers": [],
+   "cache_candidates": 0,
+   "note": "a finalized store whose run identity equals this extraction's is reused without re-encoding (project store root first, then the read-only cache); candidates are verified only during extract"
+  },
+  {
+   "stage": "train",
+   "status": "missing"
+  },
+  {
+   "stage": "evaluate",
+   "status": "missing"
+  },
+  {
+   "stage": "report",
+   "status": "missing"
+  }
+ ]
+}
+$ pathology-ai-project extract --project <multiclass>
+exit 0
+{
+ "command": "extract",
+ "project": "synthetic-multiclass@1",
+ "config_id": "pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06",
+ "science_id": "pai-science-75769b6a3709dc1a73515521d6a73ddf",
+ "extraction_id": "pai-extract-72d23e16cf9b9a7329dff0ee5f35c796",
+ "execution_status": "engineering",
+ "reused_index": false,
+ "slides": 24,
+ "stores": {
+  "created": 24
+ },
+ "index_digest": "567da6e70cc5cb4d3dbdd57584a777fb6539474347b15876105d33cb208c30e8"
+}
+$ pathology-ai-project train --project <multiclass>
+exit 0
+{
+ "command": "train",
+ "project": "synthetic-multiclass@1",
+ "config_id": "pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06",
+ "science_id": "pai-science-75769b6a3709dc1a73515521d6a73ddf",
+ "extraction_id": "pai-extract-72d23e16cf9b9a7329dff0ee5f35c796",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-3ac11934739ad5bc1664a26bef67b442",
+ "checkpoint_id": "pai-milckpt-786b73018d96303e38135c707f0c2dd3",
+ "reused_checkpoint": false,
+ "epochs_run": 30,
+ "best_epoch": 29,
+ "mil_dataset_digest": "fe19dc4c82997217f3494d1d6757699b3cabf3f1c723b55441d6f21a634705d4",
+ "split_id": "pai-split-7679c6eac1848b64e4fba256ed25b499"
+}
+$ pathology-ai-project evaluate --project <multiclass>
+exit 0
+{
+ "command": "evaluate",
+ "project": "synthetic-multiclass@1",
+ "config_id": "pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06",
+ "science_id": "pai-science-75769b6a3709dc1a73515521d6a73ddf",
+ "extraction_id": "pai-extract-72d23e16cf9b9a7329dff0ee5f35c796",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-3ac11934739ad5bc1664a26bef67b442",
+ "partitions": {
+  "validation": {
+   "slides": 6,
+   "metric_unit": "slide",
+   "metrics": {
+    "accuracy": {
+     "value": 1.0,
+     "reason": null
+    },
+    "balanced_accuracy": {
+     "value": 1.0,
+     "reason": null
+    },
+    "f1": {
+     "value": 1.0,
+     "reason": null
+    }
+   }
+  },
+  "test": {
+   "slides": 6,
+   "metric_unit": "slide",
+   "metrics": {
+    "accuracy": {
+     "value": 1.0,
+     "reason": null
+    },
+    "balanced_accuracy": {
+     "value": 1.0,
+     "reason": null
+    },
+    "f1": {
+     "value": 1.0,
+     "reason": null
+    }
+   }
+  }
+ },
+ "reused_evaluation": false
+}
+$ pathology-ai-project report --project <multiclass>
+exit 0
+{
+ "command": "report",
+ "project": "synthetic-multiclass@1",
+ "config_id": "pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06",
+ "science_id": "pai-science-75769b6a3709dc1a73515521d6a73ddf",
+ "extraction_id": "pai-extract-72d23e16cf9b9a7329dff0ee5f35c796",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-3ac11934739ad5bc1664a26bef67b442",
+ "report": "artifacts/reports/pai-milexp-3ac11934739ad5bc1664a26bef67b442/pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06.json",
+ "markdown": "artifacts/reports/pai-milexp-3ac11934739ad5bc1664a26bef67b442/pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06.md",
+ "limitations": 5
+}
+$ pathology-ai-project plan --project <multiclass>
+exit 0
+{
+ "command": "plan",
+ "project": "synthetic-multiclass@1",
+ "config_id": "pai-projcfg-9628964d3bb48bf2b40e5cddf42cae06",
+ "science_id": "pai-science-75769b6a3709dc1a73515521d6a73ddf",
+ "extraction_id": "pai-extract-72d23e16cf9b9a7329dff0ee5f35c796",
+ "execution_status": "engineering",
+ "next": null,
+ "steps": [
+  {
+   "stage": "init",
+   "status": "done"
+  },
+  {
+   "stage": "extract",
+   "status": "reusable",
+   "stores": 24,
+   "index": "artifacts/runs/extractions/pai-extract-72d23e16cf9b9a7329dff0ee5f35c796-pai-slides-ed5d9edf11f57a75.json"
+  },
+  {
+   "stage": "train",
+   "status": "reusable",
+   "experiment_identity": "pai-milexp-3ac11934739ad5bc1664a26bef67b442",
+   "mil_dataset_digest": "fe19dc4c82997217f3494d1d6757699b3cabf3f1c723b55441d6f21a634705d4",
+   "split_id": "pai-split-7679c6eac1848b64e4fba256ed25b499"
+  },
+  {
+   "stage": "evaluate",
+   "status": "done"
+  },
+  {
+   "stage": "report",
+   "status": "done"
+  }
+ ]
+}
+$ pathology-ai-project init --project <second-task>
+exit 0
+{
+ "command": "init",
+ "project": "second-task@1",
+ "status": "initialized",
+ "created": [
+  ".project",
+  "checkpoints",
+  "datasets",
+  "predictions",
+  "reports",
+  "runs",
+  "splits",
+  "stores"
+ ]
+}
+$ pathology-ai-project validate --project <second-task>
+exit 0
+{
+ "command": "validate",
+ "project": "second-task@1",
+ "config_id": "pai-projcfg-7c628d5e3990cda775c4031a8c952d3b",
+ "science_id": "pai-science-fe32a31cd90c57e22482401a38309d18",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "extraction_blockers": []
+}
+$ pathology-ai-project plan --project <second-task>
+exit 0
+{
+ "command": "plan",
+ "project": "second-task@1",
+ "config_id": "pai-projcfg-7c628d5e3990cda775c4031a8c952d3b",
+ "science_id": "pai-science-fe32a31cd90c57e22482401a38309d18",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "next": "extract",
+ "steps": [
+  {
+   "stage": "init",
+   "status": "done"
+  },
+  {
+   "stage": "extract",
+   "status": "missing",
+   "slides": 23,
+   "blockers": [],
+   "cache_candidates": 22,
+   "note": "a finalized store whose run identity equals this extraction's is reused without re-encoding (project store root first, then the read-only cache); candidates are verified only during extract"
+  },
+  {
+   "stage": "train",
+   "status": "missing"
+  },
+  {
+   "stage": "evaluate",
+   "status": "missing"
+  },
+  {
+   "stage": "report",
+   "status": "missing"
+  }
+ ]
+}
+$ pathology-ai-project extract --project <second-task>
+exit 0
+{
+ "command": "extract",
+ "project": "second-task@1",
+ "config_id": "pai-projcfg-7c628d5e3990cda775c4031a8c952d3b",
+ "science_id": "pai-science-fe32a31cd90c57e22482401a38309d18",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "reused_index": false,
+ "slides": 23,
+ "stores": {
+  "created": 1,
+  "reused_from_cache": 22
+ },
+ "index_digest": "1901be4ccb397c825670bc0ced17393ad9c6eb2aacf112106b862f315e6978ab"
+}
+$ pathology-ai-project train --project <second-task>
+exit 0
+{
+ "command": "train",
+ "project": "second-task@1",
+ "config_id": "pai-projcfg-7c628d5e3990cda775c4031a8c952d3b",
+ "science_id": "pai-science-fe32a31cd90c57e22482401a38309d18",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-e621e1dbea51db8d94d7b6ff28051757",
+ "checkpoint_id": "pai-milckpt-5cc9f173f45cbac038c20bebd78a76fd",
+ "reused_checkpoint": false,
+ "epochs_run": 30,
+ "best_epoch": 29,
+ "mil_dataset_digest": "ac091986f4091a855ab256e343ae68e3243cc37e445d6eb07e6e00a4cf6b1bc1",
+ "split_id": "pai-split-6176e3bd1a4c37988704a2c214f0e396"
+}
+$ pathology-ai-project evaluate --project <second-task>
+exit 0
+{
+ "command": "evaluate",
+ "project": "second-task@1",
+ "config_id": "pai-projcfg-7c628d5e3990cda775c4031a8c952d3b",
+ "science_id": "pai-science-fe32a31cd90c57e22482401a38309d18",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-e621e1dbea51db8d94d7b6ff28051757",
+ "partitions": {
+  "validation": {
+   "slides": 4,
+   "metric_unit": "slide",
+   "metrics": {
+    "auroc": {
+     "value": 1.0,
+     "reason": null
+    },
+    "balanced_accuracy": {
+     "value": 1.0,
+     "reason": null
+    },
+    "accuracy": {
+     "value": 1.0,
+     "reason": null
+    }
+   }
+  },
+  "test": {
+   "slides": 5,
+   "metric_unit": "slide",
+   "metrics": {
+    "auroc": {
+     "value": 1.0,
+     "reason": null
+    },
+    "balanced_accuracy": {
+     "value": 0.875,
+     "reason": null
+    },
+    "accuracy": {
+     "value": 0.8,
+     "reason": null
+    }
+   }
+  }
+ },
+ "reused_evaluation": false
+}
+$ pathology-ai-project report --project <second-task>
+exit 0
+{
+ "command": "report",
+ "project": "second-task@1",
+ "config_id": "pai-projcfg-7c628d5e3990cda775c4031a8c952d3b",
+ "science_id": "pai-science-fe32a31cd90c57e22482401a38309d18",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "experiment_identity": "pai-milexp-e621e1dbea51db8d94d7b6ff28051757",
+ "report": "artifacts/reports/pai-milexp-e621e1dbea51db8d94d7b6ff28051757/pai-projcfg-7c628d5e3990cda775c4031a8c952d3b.json",
+ "markdown": "artifacts/reports/pai-milexp-e621e1dbea51db8d94d7b6ff28051757/pai-projcfg-7c628d5e3990cda775c4031a8c952d3b.md",
+ "limitations": 3
+}
+$ pathology-ai-project plan --project <second-task>
+exit 0
+{
+ "command": "plan",
+ "project": "second-task@1",
+ "config_id": "pai-projcfg-7c628d5e3990cda775c4031a8c952d3b",
+ "science_id": "pai-science-fe32a31cd90c57e22482401a38309d18",
+ "extraction_id": "pai-extract-39f68dbc2e57b155d0ea022681c316f2",
+ "execution_status": "engineering",
+ "next": null,
+ "steps": [
+  {
+   "stage": "init",
+   "status": "done"
+  },
+  {
+   "stage": "extract",
+   "status": "reusable",
+   "stores": 23,
+   "index": "artifacts/runs/extractions/pai-extract-39f68dbc2e57b155d0ea022681c316f2-pai-slides-ae6ce82b2f923340.json"
+  },
+  {
+   "stage": "train",
+   "status": "reusable",
+   "experiment_identity": "pai-milexp-e621e1dbea51db8d94d7b6ff28051757",
+   "mil_dataset_digest": "ac091986f4091a855ab256e343ae68e3243cc37e445d6eb07e6e00a4cf6b1bc1",
+   "split_id": "pai-split-6176e3bd1a4c37988704a2c214f0e396"
+  },
+  {
+   "stage": "evaluate",
+   "status": "done"
+  },
+  {
+   "stage": "report",
+   "status": "done"
+  }
+ ]
+}
+$ pathology-ai-project train --project <fresh>   # before extract
+pathology-ai-project: PROJECT_PREREQUISITE: no extraction for this configuration; run extract
+exit 4

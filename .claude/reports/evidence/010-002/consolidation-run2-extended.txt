@@ -1,0 +1,237 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.13, pytest-9.1.1, pluggy-1.7.0
+rootdir: <snapshot of the working tree>
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1
+collected 1515 items
+
+tests/architecture/test_dependency_rules.py ............................ [  1%]
+................................................................         [  6%]
+tests/contract/test_api_contracts.py ............................        [  7%]
+tests/contract/test_checkpoint_publication.py ..............             [  8%]
+tests/contract/test_cohort_sources.py .................                  [  9%]
+tests/contract/test_dataset_documents.py .....                           [ 10%]
+tests/contract/test_embedding_store.py ..................                [ 11%]
+tests/contract/test_identity_v2.py ..........................            [ 13%]
+tests/contract/test_job_ledger.py ................                       [ 14%]
+tests/contract/test_local_wsi_inventory.py ..........                    [ 14%]
+tests/contract/test_mil_checkpoints.py ..........                        [ 15%]
+tests/contract/test_orchestration_processes.py ....................      [ 16%]
+tests/contract/test_port_conformance.py .                                [ 16%]
+tests/contract/test_reader_conformance.py ...s.......................... [ 18%]
+.....s.                                                                  [ 19%]
+tests/contract/test_reader_contracts.py ............                     [ 20%]
+tests/contract/test_research_project_contract.py ....................... [ 21%]
+.......                                                                  [ 22%]
+tests/contract/test_storage_locking.py ........................          [ 23%]
+tests/integration/test_c2_pilot_tools.py ........................        [ 25%]
+tests/integration/test_cohort_inventory_pilot.py ...                     [ 25%]
+tests/integration/test_cohort_split_handover.py ....                     [ 25%]
+tests/integration/test_czi_reader.py ...................                 [ 27%]
+tests/integration/test_dataset_formats.py ......                         [ 27%]
+tests/integration/test_dataset_onboarding.py .......                     [ 27%]
+tests/integration/test_declarative_v2.py ...................             [ 29%]
+tests/integration/test_embedding_pipeline.py ..........................  [ 30%]
+tests/integration/test_foundation_pipeline.py .............              [ 31%]
+tests/integration/test_hard_kill_recovery.py .......                     [ 32%]
+tests/integration/test_hardware_scenarios_local.py .........             [ 32%]
+tests/integration/test_hardware_validation.py sssssssssssssss            [ 33%]
+tests/integration/test_identity_v2_hardware.py sss                       [ 33%]
+tests/integration/test_identity_v2_pipeline.py ...........               [ 34%]
+tests/integration/test_linux_source_integrity.py sssssss                 [ 35%]
+tests/integration/test_mil_identity_v2.py .......                        [ 35%]
+tests/integration/test_mil_training.py ..............                    [ 36%]
+tests/integration/test_numerics_hardware.py ssssssss                     [ 37%]
+tests/integration/test_numerics_mil_v2.py .........                      [ 37%]
+tests/integration/test_numerics_v2_pipeline.py ............              [ 38%]
+tests/integration/test_orchestration_completion.py .............         [ 39%]
+tests/integration/test_orchestration_devices.py ........F......          [ 40%]
+tests/integration/test_orchestration_hardware.py sssss                   [ 40%]
+tests/integration/test_orchestration_recovery.py .....F................. [ 42%]
+....                                                                     [ 42%]
+tests/integration/test_orchestration_source_integrity.py .............   [ 43%]
+tests/integration/test_orchestration_timeouts.py ...........             [ 44%]
+tests/integration/test_preprocessing_pipeline.py ....................    [ 45%]
+tests/integration/test_real_uni_mil.py .sss                              [ 45%]
+tests/integration/test_real_wsi_embedding.py ......                      [ 46%]
+tests/integration/test_real_wsi_fixtures.py ..........                   [ 46%]
+tests/integration/test_real_wsi_foundation.py ..sss                      [ 46%]
+tests/integration/test_real_wsi_preprocessing.py ......                  [ 47%]
+tests/integration/test_research_project_isolation.py .................   [ 48%]
+tests/integration/test_research_projects.py ..........................   [ 50%]
+tests/integration/test_smoke_e2e_artifacts.py .                          [ 50%]
+tests/integration/test_storage_format_preservation.py ......             [ 50%]
+tests/integration/test_storage_stress.py ......                          [ 51%]
+tests/integration/test_surgen_cohort_manifest.py ...                     [ 51%]
+tests/integration/test_surgen_dataset_adapter.py ..                      [ 51%]
+tests/integration/test_synthetic_flows.py ....................           [ 52%]
+tests/unit/test_bootstrap_resources.py ........                          [ 53%]
+tests/unit/test_cohort_contracts.py .....................                [ 54%]
+tests/unit/test_config_adapter.py ............                           [ 55%]
+tests/unit/test_continuation_policy.py .......                           [ 55%]
+tests/unit/test_dataset_contract.py .....................                [ 57%]
+tests/unit/test_embedding_contracts.py ................................. [ 59%]
+..                                                                       [ 59%]
+tests/unit/test_execution_profile.py ................................... [ 61%]
+.........................                                                [ 63%]
+tests/unit/test_foundation_runtime.py ........................           [ 65%]
+tests/unit/test_hardware_authorizations.py ...............               [ 66%]
+tests/unit/test_hardware_catalog.py .................................... [ 68%]
+...................                                                      [ 69%]
+tests/unit/test_hybrid_split.py ....                                     [ 70%]
+tests/unit/test_ids_geometry.py ......................                   [ 71%]
+tests/unit/test_image_preprocessing.py ................                  [ 72%]
+tests/unit/test_imaging_registry.py ..........                           [ 73%]
+tests/unit/test_job_inputs.py ......                                     [ 73%]
+tests/unit/test_mil_contracts.py ....................................... [ 76%]
+............                                                             [ 76%]
+tests/unit/test_mil_metrics.py ...............                           [ 77%]
+tests/unit/test_mil_models.py ....................                       [ 79%]
+tests/unit/test_mil_rng_isolation.py ..........                          [ 79%]
+tests/unit/test_numerical_context.py ...........................         [ 81%]
+tests/unit/test_orchestration_domain.py ................................ [ 83%]
+.............                                                            [ 84%]
+tests/unit/test_pilot_selection.py .......................               [ 86%]
+tests/unit/test_pipeline_validation.py ...................               [ 87%]
+tests/unit/test_preprocessing_contracts.py ....................          [ 88%]
+tests/unit/test_reading_contracts.py .......................             [ 90%]
+tests/unit/test_research_project_records.py ................             [ 91%]
+tests/unit/test_source_binding.py .......................s.........      [ 93%]
+tests/unit/test_task_binding.py .....................                    [ 94%]
+tests/unit/test_tissue_detection.py .............                        [ 95%]
+tests/unit/test_torch_encoders.py ........................s.             [ 97%]
+tests/unit/test_validation_prediction_job.py .................           [ 98%]
+tests/unit/test_wsi_inventory.py .....................                   [100%]
+
+=================================== FAILURES ===================================
+_______ test_failed_cancelled_or_pending_prerequisites_hold_or_block_mil _______
+
+h = <tests.orchestration_support.Harness object at 0x11c4f1430>
+
+    def test_failed_cancelled_or_pending_prerequisites_hold_or_block_mil(h: Harness) -> None:
+        h.faults({"slide-f": ["raise:NUMERICAL_POLICY_VIOLATION"]})
+        config = h.tmp / "mil.yaml"
+        config.write_text("placeholder\n")
+        sup = h.supervisor(slots=cpu_slots(1))
+        try:
+            failed, _ = sup.ledger.submit(h.job("slide-f", priority=2))
+            cancelled, _ = sup.ledger.submit(h.job("slide-c", priority=1))
+            pending, _ = sup.ledger.submit(h.job("slide-p"))
+            m_failed, _ = sup.ledger.submit(
+                mil_job(config=config, store_roots=[h.stores], output=h.tmp / "m1", requires=[failed])
+            )
+            m_cancelled, _ = sup.ledger.submit(
+                mil_job(
+                    config=config, store_roots=[h.stores], output=h.tmp / "m2", requires=[cancelled]
+                )
+            )
+            m_pending, _ = sup.ledger.submit(
+                mil_job(
+                    config=config,
+                    store_roots=[h.stores],
+                    output=h.tmp / "m3",
+                    requires=[pending, failed],
+                )
+            )
+            sup.ledger.request_cancel(cancelled)
+>           drive(sup, lambda: sup.ledger.job(failed).state is JobState.FAILED)
+
+tests/integration/test_orchestration_devices.py:388: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+supervisor = <infrastructure.supervisor.Supervisor object at 0x11d244b60>
+until = <function test_failed_cancelled_or_pending_prerequisites_hold_or_block_mil.<locals>.<lambda> at 0x11c80bba0>
+timeout = 240.0, interval = 0.1
+
+    def drive(supervisor: Any, until: Any, timeout: float = 240.0, interval: float = 0.1) -> None:
+        """Step the supervisor until `until()` holds (or fail after `timeout` seconds)."""
+        import time
+    
+        deadline = time.time() + timeout
+        while not until():
+            if time.time() > deadline:
+                from infrastructure.orchestration_status import status
+    
+>               raise AssertionError(json.dumps(status(supervisor.ledger), default=str)[:6000])
+E               AssertionError: {"notice": "CPU/MPS orchestration is engineering validation only (SPEC-009 Q-O8, N-5); production scientific CUDA execution is not authorized (N-6)", "ledger": "<tmp>/pytest-164/test_failed_cancelled_or_pendi0/run/ledger.sqlite", "counts": {"BLOCKED": 1, "CANCELLED": 1, "QUEUED": 1, "RUNNING": 1, "WAITING": 2}, "slots": [{"slot": "cpu-0", "kind": "cpu", "model": null, "physical_device": "cpu@<host>", "state": "available", "detail": null, "job": "pai-job-9c0183516a840963515e2d198796e77b", "attempt": {"attempt_id": "9c0183516a84-8cddc053", "number": 1, "state": "running", "slot": "cpu-0", "physical_device": "cpu@<host>", "device": "cpu", "pid": 2734, "lease_expired": true, "started": 1796742227.758006, "ended": null, "exit_status": null, "signal": null, "outcome": null, "error_code": null, "disposition": null, "counted": false, "contaminated": false, "phase": "finished", "placement": null, "materialized_bytes": null, "throughput": {}, "log": "<tmp>/pytest-164/test_failed_cancelled_or_pendi0/run/attempts/9c0183516a84-8cddc053/worker.log"}}], "reserved_bytes": 4194304, "outstanding_bytes": 4194304, "jobs": [{"job_id": "pai-job-9c0183516a840963515e2d198796e77b", "kind": "embedding-extraction", "subject": "slide-f", "state": "RUNNING", "device_kind": "cpu", "accelerator_model": null, "attempts": 1, "retries": 0, "busy_count": 0, "not_before": null, "block_reason": null, "error_code": null, "error_detail": null, "artifact_identity": null, "artifact_root": null, "artifact_source": null, "pin": null, "prerequisites": [], "disk_estimate_bytes": 4194304, "materialized_bytes": 0, "current_attempt": {"attempt_id": "9c0183516a84-8cddc053", "number": 1, "state": "running", "slot": "cpu-0", "physical_device": "cpu@<host>", "device": "cpu", "pid": 2734, "lease_expired": true, "started": 1796742227.758006, "ended": null, "exit_status": null, "signal": null, "outcome": null, "error_code": null, "disposition": null, "counted": false, "contaminated": false, "phase": "finished", "placement": null, "materialized_bytes": null, "throughput": {}, "log": "<tmp>/pytest-164/test_failed_cancelled_or_pendi0/run/attempts/9c0183516a84-8cddc053/worker.log"}}, {"job_id": "pai-job-9cebbc7f6d7fb00b21ab32a14a8f9de6", "kind": "embedding-extraction", "subject": "slide-c", "state": "CANCELLED", "device_kind": "cpu", "accelerator_model": null, "attempts": 0, "retries": 0, "busy_count": 0, "not_before": null, "block_reason": null, "error_code": null, "error_detail": null, "artifact_identity": null, "artifact_root": null, "artifact_source": null, "pin": null, "prerequisites": [], "disk_estimate_bytes": 4194304, "materialized_bytes": 0, "current_attempt": null}, {"job_id": "pai-job-f7a90968ecb53bf3579c86ba6ecc7782", "kind": "embedding-extraction", "subject": "slide-p", "state": "QUEUED", "device_kind": "cpu", "accelerator_model": null, "attempts": 0, "retries": 0, "busy_count": 0, "not_before": null, "block_reason": null, "error_code": null, "error_detail": null, "artifact_identity": null, "artifact_root": null, "artifact_source": null, "pin": null, "prerequisites": [], "disk_estimate_bytes": 4194304, "materialized_bytes": 0, "current_attempt": null}, {"job_id": "pai-job-8df45cd347464b37feb8a3e4dbcb6041", "kind": "mil-training", "subject": "mil", "state": "WAITING", "device_kind": "cpu", "accelerator_model": null, "attempts": 0, "retries": 0, "busy_count": 0, "not_before": null, "block_reason": null, "error_code": null, "error_detail": null, "artifact_identity": null, "artifact_root": null, "artifact_source": null, "pin": null, "prerequisites": ["pai-job-9c0183516a840963515e2d198796e77b"], "disk_estimate_bytes": 1048576, "materialized_bytes": 0, "current_attempt": null}, {"job_id": "pai-job-a2f056b7eb57190c6f3f2237b7bce81a", "kind": "mil-training", "subject": "mil", "state": "BLOCKED", "device_kind": "cpu", "accelerator_model": null, "attempts": 0, "retries": 0, "busy_count": 0, "not_before": null, "block_reason": "dependency", "error_code": null, "error_detail": "prerequisites failed or were cancelled: ['pai-job-9cebbc7f6d7fb00b21ab32a14a8f9de6']", "artifact_identity": null, "artifact_root": null, "artifact_source": null, "pin": null, "prerequisites": ["pai-job-9cebbc7f6d7fb00b21ab32a14a8f9de6"], "disk_estimate_bytes": 1048576, "materialized_bytes": 0, "current_attempt": null}, {"job_id": "pai-job-fa7f680d25dbdd9b8036a5400f69dc2b", "kind": "mil-training", "subject": "mil", "state": "WAITING", "device_kind": "cpu", "accelerator_model": null, "attempts": 0, "retries": 0, "busy_count": 0, "not_before": null, "block_reason": null, "error_code": null, "error_detail": null, "artifact_identity": null, "artifact_root": null, "artifact_source": null, "pin": null, "prerequisites": ["pai-job-9c0183516a840963515e2d198796e77b", "pai-job-f7a90968ecb53bf3579c86ba6ecc7782"], "disk_estimate_bytes": 1048576, "materialized_bytes": 0, "current_attempt": null}]}
+
+tests/orchestration_support.py:466: AssertionError
+______________________ test_o6_crash_retries_are_bounded _______________________
+
+tmp_path = PosixPath('<tmp>/pytest-164/test_o6_crash_retries_are_boun0')
+defs = (PosixPath('<tmp>/pytest-164/orchestration...avo.araujo/pytest-164/orchestration0/definitions'), '24fdf040c899c9e27da8134b44fd9dfffc3726e42d362d8ece06ffb0255729cc')
+
+    @pytest.mark.hardkill
+    def test_o6_crash_retries_are_bounded(tmp_path: Path, defs: Any) -> None:
+        h = Harness(tmp_path, defs)
+        h.faults({"slide-a": ["kill-after-commit:1"] * 3})
+        sup = h.supervisor()
+        try:
+            sup.ledger.submit(h.job("slide-a"))
+            sup.run(max_seconds=300)
+            job = _only(sup)
+>           assert job.state is JobState.FAILED and job.retries == 2
+E           AssertionError: assert (<JobState.RUNNING: 'RUNNING'> is <JobState.FAILED: 'FAILED'>)
+E            +  where <JobState.RUNNING: 'RUNNING'> = JobRow(job_id='pai-job-3855633ac289dc52332de1b37acdf9b1', spec=JobSpec(kind=<JobKind.EXTRACTION: 'embedding-extraction...rror_code=None, error_detail=None, block_reason=None, cancel_requested=False, cancel_reason=None, materialized_bytes=0).state
+E            +  and   <JobState.FAILED: 'FAILED'> = JobState.FAILED
+
+tests/integration/test_orchestration_recovery.py:230: AssertionError
+------------- SPEC-009 validation status (never counted as passed) -------------
+BLOCKED BY HARDWARE: 39
+BLOCKED BY AUTHORIZATION: 0
+BLOCKED BY DEPLOYMENT PREREQUISITES: 0
+BLOCKED BY PLATFORM: 1
+FAILED: 2
+=========================== short test summary info ============================
+SKIPPED [1] tests/contract/test_reader_conformance.py:184: UNSUPPORTED: in-memory reference image has no file content to detect
+SKIPPED [1] tests/contract/test_reader_conformance.py:285: UNSUPPORTED: in-memory reference image holds no file handle
+SKIPPED [1] tests/integration/test_hardware_validation.py:74: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:119: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:132: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:152: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:209: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:259: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:300: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:348: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:482: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:508: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:534: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:565: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:609: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/hardware_support.py:843: BLOCKED BY HARDWARE: V14 needs the Linux target host (darwin here)
+SKIPPED [1] tests/hardware_support.py:843: BLOCKED BY HARDWARE: V15 needs the Linux target host (darwin here)
+SKIPPED [1] tests/integration/test_identity_v2_hardware.py:19: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_identity_v2_hardware.py:32: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_identity_v2_hardware.py:40: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:42: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:57: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [2] tests/integration/test_linux_source_integrity.py:69: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:91: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:110: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:119: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:56: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:85: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:102: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:118: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:172: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:183: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:209: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:227: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:166: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:191: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:222: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:363: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:381: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_real_uni_mil.py:165: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_uni_mil.py:171: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_uni_mil.py:192: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_wsi_foundation.py:211: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_wsi_foundation.py:224: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_wsi_foundation.py:260: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/unit/test_source_binding.py:269: BLOCKED BY PLATFORM: Linux
+SKIPPED [1] tests/unit/test_torch_encoders.py:296: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+FAILED tests/integration/test_orchestration_devices.py::test_failed_cancelled_or_pending_prerequisites_hold_or_block_mil
+FAILED tests/integration/test_orchestration_recovery.py::test_o6_crash_retries_are_bounded
+============ 2 failed, 1465 passed, 48 skipped in 694.95s (0:11:34) ============
+exit 1

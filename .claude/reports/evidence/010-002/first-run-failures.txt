@@ -1,0 +1,49 @@
+TASK-010-002 implementation (2026-12-07): first-run failures, preserved as a record.
+
+These occurred while the new code and tests were being written, in targeted pytest or CLI runs, before
+any full-suite run. No full-suite run of this unit had a failure unless stated in the final evidence
+files. Raw outputs of the targeted runs were not kept; this note and report section 4 are the record.
+Nothing here reconstructs them.
+
+1. CLI, first end-to-end run of the binary example (`validate`, `plan`): TypeError "Object of type
+   TaskRef is not JSON serializable" in the command summary. Fix: the task is printed as id@version.
+   No artifact had been written (validate and plan write nothing).
+
+2. CLI, first `extract`: JOB_INPUT_UNAVAILABLE "... runs/attempts/<attempt>/source: No such file or
+   directory". bind_source creates `<workspace>/source` without parents. Fix: the attempt workspace is
+   created first. No store or index had been written (the first slide failed before binding).
+
+3. tests/contract/test_research_project_contract.py::test_unsupported_values_fail_closed[exact2]:
+   expected PROJECT_CONTRACT, got INVALID_CONFIGURATION from the existing experiment-configuration
+   loader ("exact@2 datasets need pathology-ai.mil-experiment-config/2"). The refusal was already
+   fail-closed; the project loader now refuses non-version-1 policies itself, with the
+   identity-version reason.
+
+4. tests/integration/test_research_projects.py::test_two_tasks_reuse_verified_embeddings_from_a_read_
+   only_cache and ::test_corrupt_incomplete_and_incompatible_cached_stores_are_refused:
+   `plan` reported 0 cache candidates (expected 22), then TypeError "unhashable type: 'dict'".
+   `cache_candidates` read the store header without its {"body", "digest"} envelope, then compared the
+   serialized ImageId object. Fixed. This function only counts candidates for `plan`; reuse itself
+   (CachedStoreProvider) was not affected.
+
+5. tests/integration/test_research_project_isolation.py::test_concurrent_initialization_claims_the_
+   root_once: ExceptionGroup of unraisable ResourceWarnings (unclosed subprocess pipes) under
+   filterwarnings=error. Test defect; fixed with Popen.communicate(). The behaviour under test passed.
+
+6. tests/integration/test_research_projects.py::test_an_interrupted_training_publishes_nothing_and_
+   restarts (first draft): the patched hook (_class_weights) runs only with class weighting, so no
+   interruption happened. Test defect; the test now interrupts checkpoint publication
+   (DirectoryCheckpointStore._publish).
+
+7. FULL-SUITE RUN 1 (run1-*.txt, kept verbatim apart from path sanitization):
+   default 1415 passed, 97 skipped, 0 failed; extended 1 failed, 1463 passed, 48 skipped.
+   Failure: tests/integration/test_research_projects.py::test_an_interrupted_training_publishes_
+   nothing_and_restarts, KeyError 'code'. Test defect: it took sorted(attempt records)[-1], but
+   attempt ids are random tokens, so it read the succeeded `extract` record instead of the
+   interrupted `train` record about half of the time (it passed in the default run). The product
+   behaviour was correct (the train record carries code INTERRUPTED). The same order assumption in
+   test_a_failed_extraction_publishes_no_index_and_restarts_safely was latent (one record only).
+   Fix: records are selected by command (tests only); 5/5 repeated runs passed; both full suites
+   were rerun. Integrity before and after run 1: C2 11/11, smoke listing identical.
+
+Final evidence: final-static.txt, final-default.txt, final-extended.txt, final-integrity.txt.

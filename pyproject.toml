@@ -36,6 +36,7 @@ pathology-ai-mil = "cli:mil_main"
 pathology-ai-cohort = "cli:cohort_main"
 pathology-ai-orchestrate = "cli:orchestrate_main"
 pathology-ai-dataset = "cli:dataset_main"
+pathology-ai-project = "cli:project_main"
 
 [dependency-groups]
 dev = [

@@ -415,14 +415,20 @@ def _raw_values(value: Any, where: str) -> list[str]:
 
 
 def load_binding(path: Path) -> tuple[TaskBinding, SplitRequest]:
+    return parse_binding(_yaml(path), Path(path).name)
+
+
+def parse_binding(doc: Any, where: str) -> tuple[TaskBinding, SplitRequest]:
+    """A `task-binding/1` document already read from YAML (a file, or the `task` and `split`
+    sections of a research project, SPEC-010 Unit 002)."""
     d = _keys(
-        _yaml(path),
-        Path(path).name,
+        doc,
+        where,
         {"schema", "task", "label_field", "mapping", "split"},
         {"exclude_values", "missing_label", "patient_label_inheritance", "filters"},
     )
     if d["schema"] != BINDING_SCHEMA:
-        raise DatasetContractError(f"{Path(path).name}: schema must be {BINDING_SCHEMA}")
+        raise DatasetContractError(f"{where}: schema must be {BINDING_SCHEMA}")
     mapping = d["mapping"]
     if not isinstance(mapping, Mapping):
         raise DatasetContractError("mapping must be a mapping of raw value to class")

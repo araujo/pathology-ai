@@ -706,3 +706,42 @@ class DeviceLockNamespaceError(ResourceUnavailableError):
     permissions unsafe for its mode (private or shared). Nothing is scheduled (fail closed)."""
 
     code = "DEVICE_LOCK_NAMESPACE"
+
+
+# ----------------------------------------------------------- research projects (SPEC-010 Unit 002)
+
+
+class ProjectContractError(DomainError, ValueError):
+    """A research project (`pathology-ai.research-project/1`) is malformed, names an unknown or
+    unsupported value, or declares one value in two places. Nothing is inferred or defaulted
+    silently."""
+
+    code = "PROJECT_CONTRACT"
+
+
+class ProjectIsolationError(DomainError):
+    """An output path escapes the project's artifact root, roots overlap, the artifact root
+    belongs to another project, or a write would reach a read-only cache. Application-level
+    isolation only: it is not operating-system security isolation."""
+
+    code = "PROJECT_ISOLATION"
+
+
+class ProjectPrerequisiteError(DomainError):
+    """A command needs the output of an earlier project stage that is absent. The earlier stage
+    is never run implicitly (no silent extraction, training or evaluation)."""
+
+    code = "PROJECT_PREREQUISITE"
+
+
+class ProjectBusyError(DomainError):
+    """Another command of the same project holds the project lock. Fail fast; never waits."""
+
+    code = "PROJECT_BUSY"
+
+
+class ProjectProvenanceError(DomainError):
+    """A project record lost or contradicts a scientific fact it must carry (limitations, metric
+    unit, official versus evaluated test membership, artifact associations)."""
+
+    code = "PROJECT_PROVENANCE"

@@ -52,6 +52,7 @@ from infrastructure.imaging.integrity import PartialContentFingerprinter
 from infrastructure.mil_artifacts import DirectoryCheckpointStore
 from infrastructure.mil_bags import NumpyBagSource
 from infrastructure.mil_config import MILExperimentConfig
+from infrastructure.research_project_service import ResearchProjectService
 from infrastructure.runtime import (
     InlineJobExecutor,
     LocalEnvironmentProbe,
@@ -718,3 +719,20 @@ def build_supervisor(
     except BaseException:
         ledger.close()
         raise
+
+
+# ----------------------------------------------------------- research projects (SPEC-010 Unit 002)
+
+
+def build_research_projects(root: Path | None = None) -> ResearchProjectService:
+    """The research project service (`pathology-ai-project`). Platforms are built per command,
+    with the project's encoder checkpoint bound by name (paths never enter an identity); MIL
+    services read the project's store root and its read-only embedding cache."""
+    from infrastructure.format_support import FORMAT_SUPPORT
+
+    return ResearchProjectService(
+        platform=lambda checkpoints: build_platform(root, checkpoints=checkpoints),
+        mil=build_mil,
+        formats=FORMAT_SUPPORT,
+        backends=build_image_backends(),
+    )

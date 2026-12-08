@@ -1,6 +1,6 @@
 # ADR-010B — Independent Researcher Instances and Project Isolation
 
-**Status:** Accepted with conditions (G10-ARCHITECTURE, 2026-12-06). D-13, D-14 and D-15 decided (D8). Conditions C-D1 and C-D4 recorded 2026-12-07 (D9). Implementation belongs to Units 010-002 and 010-004, which are not yet authorized; nothing in this ADR is implemented by Unit 010-001.
+**Status:** Accepted with conditions (G10-ARCHITECTURE, 2026-12-06). D-13, D-14 and D-15 decided (D8). Conditions C-D1 and C-D4 recorded 2026-12-07 (D9). D1 (project layout) and D5 (project isolation) implemented by Unit 010-002 with the amendment in D10 (G10-PROJECT **APPROVED WITH CONDITIONS**, 2026-12-08; P-1 approved, P-2 and P-3 approved with conditions); D2–D4 and the F-10-1 grant belong to Unit 010-004 (not authorized). Nothing in this ADR is implemented by Unit 010-001.
 **Date:** 2026-12-06
 **Related:** SPEC-010, report 010-readiness-assessment (§8, §9, §12), SPEC-009 §12 (O-G2, O-C4, O-C5, N-4 … N-6, I-6), ADR-009A, ADR-009C, spec 009-005 §13 (source namespace threat model)
 
@@ -110,6 +110,14 @@ Requirements carried to later units (not implemented in Unit 010-001):
 |---|---|
 | 010-002 | The project CLI is a local command over local files; no server, daemon, registry or shared state between instances. Project validation refuses `device: cuda` while scientific CUDA is prohibited (C-D1). Isolation statements in generated reports say that coordination is per instance (C-D4) |
 | 010-004 | F-10-1: explicit grants as in D3/D8, zero GPUs without one, intersection of restrictions, no silent CUDA→CPU fallback. Preflight states that the private lock namespace does not coordinate researchers. Fake GPU inventories only; no NVIDIA workload |
+
+### D10 — Unit 010-002 amendment (2026-12-07; ratified at G10-PROJECT, 2026-12-08)
+
+- **Project file name (P-1, APPROVED).** The canonical researcher project file is `research-project.yaml`, not `project.yaml`; SPEC-001 `project.yaml` discovery is preserved unchanged and SPEC-011 uses `research-project.yaml`. Reason: the platform loads every `projects/**/project.yaml` as a SPEC-001 `ProjectDefinition`, whose contract must not change. The layout of D1 is otherwise kept; `runs/` holds execution attempts, extraction indexes, generated stage configurations and the experiment and evaluation records, and the artifact root carries an ownership marker (`.project/owner.json`) and a project lock (`.locks/project.lock`).
+- **D5 as implemented.** The artifact root must resolve strictly inside the project directory; inputs (dataset directory, WSI roots, cache) and the artifact root must be disjoint; a project inside another project is refused; the root is claimed once by one project id. The embedding cache is read through read-only opens only and a cached store is used only when its header equals the run's header, it is finalized and verified, and its finalized manifest equals the one the run derives (reference `.claude/architecture/010-research-project-contract.md` §6–§7). This is application-level isolation, not operating-system security isolation.
+- **Execution.** A research project runs identity version 1 on CPU in-process and acquires no GPU; it imports no GPU inventory, supervisor or worker. D3 grants (F-10-1) remain Unit 010-004.
+- **Service placement (P-2, APPROVED WITH CONDITIONS).** `infrastructure/research_project_service.py` does operational composition only: project-file loading, filesystem layout, locking, configuration generation and coordination of the existing services. Contract values, identities, record invariants, execution status and report facts are domain rules (`domain/research_project.py`); task binding, split, MIL training and evaluation, embedding and store rules stay in their existing domain and application modules and are called, not re-implemented. Verified 2026-12-08 (reference §10).
+- **Fixture pipeline (P-3, APPROVED WITH CONDITIONS).** `wsi-patch-embedding-fixture@1.0.0` is for synthetic testing and engineering validation only. Its placeholder `checkpoint_sha256` is not a digest and never verifies; a research project must declare a 64-hex digest, which `extract` checks against the checkpoint bytes before any store is written; every output of the `torch-fixture` encoder carries `encoder_synthetic` and forces `execution_status: engineering` (reference §10).
 
 ## Unsupported configurations (documented, refused where detectable)
 

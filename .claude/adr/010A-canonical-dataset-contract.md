@@ -1,6 +1,6 @@
 # ADR-010A — Canonical Dataset Contract and Task Binding
 
-**Status:** Accepted with conditions (G10-ARCHITECTURE, 2026-12-06). Implemented by Unit 010-001. G10-DATASET: APPROVED WITH CONDITIONS (2026-12-07); conditions C-D2, C-D3 and C-D5 recorded below and verified (report 010-001 §10); final approval pending.
+**Status:** Accepted with conditions (G10-ARCHITECTURE, 2026-12-06). Implemented by Unit 010-001. G10-DATASET: **APPROVED** (final, 2026-12-07); conditions C-D2, C-D3 and C-D5 recorded below and verified (report 010-001 §10). C-D5 propagation into experiments and reports implemented by Unit 010-002 (pending G10-PROJECT).
 **Date:** 2026-12-06
 **Related:** SPEC-010, report 010-readiness-assessment (§1.1, §5, §6, §12), ADR-007 (MIL datasets and splits), ADR-008 (immutable cohort manifests, C2 binding), ADR-009C (identity versioning and artifact preservation)
 

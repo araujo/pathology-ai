@@ -1,6 +1,6 @@
 # TASK-010-001 — Multi-Tissue Foundation (SPEC-010 Unit 001)
 
-**Status:** **Implemented** (2026-12-06) and **consolidated** after implementation review (2026-12-07). G10-ARCHITECTURE: approved with conditions. G10-DATASET: **APPROVED WITH CONDITIONS** (2026-12-07); final approval pending. Report: `.claude/reports/010-001-multi-tissue-foundation.md` (§10: review, traceability matrix, evidence). Q-D1 … Q-D6 resolved in §12; deviations in report §4 and their review in §13; conditions C-D1 … C-D5 in §13.
+**Status:** **Implemented** (2026-12-06) and **consolidated** after implementation review (2026-12-07). G10-ARCHITECTURE: approved with conditions. G10-DATASET: **APPROVED** (final, 2026-12-07; SPEC-010 §19). Unit 010-001 COMPLETE; consolidated baseline `c053afe` published. Report: `.claude/reports/010-001-multi-tissue-foundation.md` (§10: review, traceability matrix, evidence). Q-D1 … Q-D6 resolved in §12; deviations in report §4 and their review in §13; conditions C-D1 … C-D5 in §13.
 **Note:** the code sketches in §5 are design notes from before implementation (fenced as text); the implementation and the reference `.claude/architecture/010-dataset-contract.md` are normative where they differ.
 **Closes:** report 010 missing capabilities M1 (dataset contract), M2 (slide→image id), M3 (task binding), M4 (hybrid split), M5 (stage generators); the SurGen adapter (ADR-010A D2).
 **Gate on completion:** G10-DATASET

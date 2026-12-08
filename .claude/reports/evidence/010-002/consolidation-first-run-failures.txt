@@ -1,0 +1,38 @@
+Unit 010-002 consolidation (2026-12-08) — first-run failure, preserved
+
+Run: consolidation extended suite (snapshot of the working tree; same six variables as §14).
+Result: 1 failed, 1466 passed, 48 skipped (734.66 s). Full output: consolidation-run1-extended.txt.
+
+Failed: tests/integration/test_orchestration_source_integrity.py::
+  test_a02_a04_a_changed_path_never_feeds_unverified_bytes_and_is_refused[symlink-source-after-bind]
+  AssertionError: (job.state, job.error_code) == (RUNNING, None), expected (FAILED, INPUT_INTEGRITY);
+  error_detail None. The test's supervisor (`_run_one`: `sup.run(max_seconds=300)`) returned before
+  the job reached a terminal state.
+
+Assessment:
+- SPEC-009 Unit 004/005 orchestration test. `git diff c053afe` is empty for every orchestration
+  module, the test file and its harness; Unit 010-002 does not import the supervisor or workers.
+- The same test passed in the default run of this consolidation, in every Unit 010-001 and
+  010-002 run, and in 5 targeted reruns of the whole file in the same snapshot and environment
+  (13 passed each, ~30 s).
+Run 2 (full extended rerun, consolidation-run2-extended.txt): 2 failed, 1465 passed, 48 skipped:
+  test_orchestration_devices.py::test_failed_cancelled_or_pending_prerequisites_hold_or_block_mil
+  test_orchestration_recovery.py::test_o6_crash_retries_are_bounded
+  Same signature: the worker wrote result.json and progress "finished", the attempt shows
+  lease_expired=true, exit_status null, and the job stays RUNNING until the test's wall-clock
+  deadline (drive: 240 s) fails.
+Isolated repeats (3x the three orchestration files): 55 passed; 53 passed + 2 errors; 55 passed.
+  The failing iteration reported 189.65 s of pytest (monotonic) time but took ~20 min of wall time.
+
+Cause (established): macOS idle sleep of the host. `pmset -g log` shows "Entering Sleep state due
+to 'Idle Sleep'" on AC at 11:33:45 (wake 11:51:24), 12:03:47 (wake 12:19:48) and 12:26:55 (wake
+12:56:01, with a 12:36-12:52 deep-idle gap), coinciding with each failure (the run-2 failing
+attempt's files are stamped 12:03). The orchestration supervisor and these tests use wall-clock
+deadlines and leases (time.time()), which jump forward across sleep while the suspended worker
+and supervisor make no progress. Environmental; no defect in Unit 010-002 or SPEC-009 code
+(`git diff c053afe` empty for orchestration, the tests and their harness).
+
+Resolution: the full extended suite was rerun with idle sleep prevented
+(`caffeinate -dims`), result in consolidation-extended.txt. All later suite runs of this task use
+caffeinate. Open item (SPEC-009, not changed here): long validation runs on a laptop need sleep
+prevention; the AGDX runbook should state it.

@@ -1,0 +1,65 @@
+# SYNTHETIC ENGINEERING EXAMPLE (SPEC-010 Unit 002). Generated slides, invented labels and a
+# random-weight encoder: results are engineering evidence about the software, never scientific
+# or clinical findings. Generate the inputs beside a copy of this file with
+#   uv run python -m tests.project_support projects/research-examples/synthetic-binary <dir>
+# which writes dataset/, wsi/ and fixture/ and pins the generated checkpoint digest
+# (@FIXTURE_SHA256@ below). Then: pathology-ai-project init|validate|plan|extract|train|evaluate|
+# report --project <dir>.
+schema: pathology-ai.research-project/1
+project:
+  id: synthetic-binary
+  version: "1"
+  display_name: Synthetic binary example (engineering only)
+  intended_use: engineering
+dataset:
+  path: dataset
+  roots: {wsi: wsi}
+task:
+  id: synthetic-marker-status
+  version: "1"
+  type: binary_classification
+  classes: [negative, positive]
+  positive_class: positive
+labels:
+  field: her2
+  mapping: {"neg": negative, "pos": positive}
+  exclude_values: ["equivocal"]
+  missing_label: exclude
+  patient_label_inheritance: forbid
+filters: {tissue: [breast]}
+split: {strategy: official-test+group-stratified@1, seed: 7, validation_fraction: 0.3}
+extraction:
+  pipeline: wsi-patch-embedding-fixture@1.0.0
+  encoder:
+    name: torch-fixture
+    checkpoint: {path: fixture/torch-fixture.pt, sha256: "@FIXTURE_SHA256@"}
+  identity_version: 1
+  overrides:
+    - {stage: plan, key: width, value: 64}
+    - {stage: plan, key: height, value: 64}
+    - {stage: embed, key: input_px, value: 64}
+    - {stage: embed, key: batch_size, value: 16}
+mil:
+  architecture: attention-mil
+  hyperparameters: {attention_dim: 16, dropout: 0.0, gated: true, hidden_dim: 32}
+  compatibility_policy: exact@1
+  training:
+    seed: 13
+    epochs: 30
+    batch_slides: 4
+    optimizer: {name: adam, learning_rate: 0.005, weight_decay: 0.0001}
+    gradient_clip_norm: 5.0
+    class_weighting: false
+    early_stopping: {metric: validation_loss, mode: min, patience: 8, min_delta: 0.0}
+    bags:
+      train: {max_instances: 48, seed: 13, max_batch_bytes: 67108864}
+      eval: {max_instances: null, seed: 0, max_batch_bytes: 67108864}
+evaluation: {partitions: [validation, test], metrics: [auroc, balanced_accuracy, accuracy]}
+resources: {device: cpu, gpus: 0}
+artifacts: {root: artifacts}
+provenance:
+  description: >-
+    Engineering example: binary slide-level classification over a synthetic two-tissue dataset
+    with an official train/test split, filtered to one tissue.
+  limitations:
+    - "synthetic engineering example: no biological, scientific or clinical meaning"

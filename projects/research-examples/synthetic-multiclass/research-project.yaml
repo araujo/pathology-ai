@@ -1,0 +1,60 @@
+# SYNTHETIC ENGINEERING EXAMPLE (SPEC-010 Unit 002). Generated slides, invented labels, no patient
+# identifiers (slide_is_patient) and a random-weight encoder: results are engineering evidence
+# about the software, never scientific or clinical findings. Generate the inputs beside a copy of
+# this file with
+#   uv run python -m tests.project_support projects/research-examples/synthetic-multiclass <dir>
+# which writes dataset/, wsi/ and fixture/ and pins the generated checkpoint digest
+# (@FIXTURE_SHA256@ below).
+schema: pathology-ai.research-project/1
+project:
+  id: synthetic-multiclass
+  version: "1"
+  display_name: Synthetic multiclass example (engineering only)
+  intended_use: engineering
+dataset:
+  path: dataset
+  roots: {wsi: wsi}
+task:
+  id: synthetic-subtype
+  version: "1"
+  type: multiclass_classification
+  classes: [adeno, squamous, normal]
+labels:
+  field: subtype
+  mapping: {"adeno": adeno, "squamous": squamous, "normal": normal}
+split:
+  strategy: group-stratified@1
+  seed: 11
+  fractions: {train: 0.5, validation: 0.25, test: 0.25}
+extraction:
+  pipeline: wsi-patch-embedding-fixture@1.0.0
+  encoder:
+    name: torch-fixture
+    checkpoint: {path: fixture/torch-fixture.pt, sha256: "@FIXTURE_SHA256@"}
+  identity_version: 1
+  overrides:
+    - {stage: plan, key: width, value: 64}
+    - {stage: plan, key: height, value: 64}
+    - {stage: embed, key: input_px, value: 64}
+mil:
+  architecture: mean-pooling
+  hyperparameters: {dropout: 0.0}
+  compatibility_policy: exact@1
+  training:
+    seed: 13
+    epochs: 30
+    batch_slides: 4
+    optimizer: {name: adam, learning_rate: 0.005, weight_decay: 0.0001}
+    early_stopping: {metric: validation_loss, mode: min, patience: 8}
+    bags:
+      train: {max_instances: 48, seed: 13, max_batch_bytes: 67108864}
+      eval: {max_instances: null, seed: 0, max_batch_bytes: 67108864}
+evaluation: {partitions: [validation, test], metrics: [accuracy, balanced_accuracy, f1]}
+resources: {device: cpu, gpus: 0}
+artifacts: {root: artifacts}
+provenance:
+  description: >-
+    Engineering example: three-class slide-level classification over a synthetic single-tissue
+    dataset without patient identifiers and without an official split.
+  limitations:
+    - "synthetic engineering example: no biological, scientific or clinical meaning"

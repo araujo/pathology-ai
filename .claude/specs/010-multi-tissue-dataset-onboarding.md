@@ -2,13 +2,15 @@
 
 **Status:** Accepted with conditions (2026-12-06).
 - G10-ARCHITECTURE: **APPROVED WITH CONDITIONS** (2026-12-06). D-1 … D-12 as recommended in report §12; D-13 … D-15 decided as recorded in §17.
-- Unit 010-001: implemented and consolidated (report `.claude/reports/010-001-multi-tissue-foundation.md`, §10). G10-DATASET: **APPROVED WITH CONDITIONS** (2026-12-07); deviations I-1 approved, I-2 approved with conditions; conditions C-D1 … C-D5 recorded in §18 and verified; **final approval pending**.
-- Units 010-002 … 010-006: not authorized.
+- Unit 010-001: **COMPLETE**. G10-DATASET: **APPROVED** (final, 2026-12-07); consolidated baseline `c053afe` published (§19).
+- Unit 010-002: **COMPLETE**. G10-PROJECT: **APPROVED WITH CONDITIONS** (2026-12-08); consolidated and published (§20; report `.claude/reports/010-002-implementation-report.md` §17).
+- Unit 010-003: authorized (TASK-010-003, 2026-12-08); implementation in progress; G10-FORMATS **PENDING**.
+- Units 010-004 … 010-006: not authorized.
 **Priority:** P0 (the researcher release now precedes AGDX hardware certification)
 **Dependencies:** SPEC-003 (readers), SPEC-004 (preprocessing), SPEC-005/006 (embeddings), SPEC-007 (MIL), SPEC-008 (governance patterns; protocol unchanged), SPEC-009 Units 001–004 and 005-A (storage, identity, numerics, orchestration)
 **Decisions:** ADR-010A (canonical dataset contract and task binding), ADR-010B (independent researcher instances and project isolation)
 **Assessment:** `.claude/reports/010-readiness-assessment.md`
-**Baseline:** `main` at `c8aa285fb1f17e7d5d3d35d0f2a3a5f9036beeb3` (accepted as the current published baseline, 2026-12-06)
+**Baseline:** `main` at `c8aa285fb1f17e7d5d3d35d0f2a3a5f9036beeb3` (accepted as the current published baseline, 2026-12-06); Unit 010-002 baseline `c053afec1ebd0fd73720ddcb554c5d4be1b7e221` (§19)
 **Repository:** `pathology-ai`
 
 ## 1. Context
@@ -126,7 +128,7 @@ Rules:
 
 ## 7. Research project contract
 
-`pathology-ai.research-project/1` (Unit 010-002). One YAML file per project:
+`pathology-ai.research-project/1` (Unit 010-002; implemented, normative reference `.claude/architecture/010-research-project-contract.md`, which supersedes the sketch below where they differ: the file is `research-project.yaml`, the task sections are `task` / `labels` / `filters` / `split`, the encoder is the one the pipeline declares, and `resources` is `{device: cpu, gpus: 0}`). One YAML file per project:
 
 ```yaml
 schema: pathology-ai.research-project/1
@@ -206,8 +208,8 @@ Unit 010-001 is specified in `.claude/prompts/010-001-multi-tissue-foundation.md
 | Gate | Criteria | Status | Conditions |
 |---|---|---|---|
 | G10-ARCHITECTURE | Spec, ADR-010A/B and the assessment reviewed; D-1 … D-15 decided | **APPROVED WITH CONDITIONS** (2026-12-06) | D-1 … D-12 as recommended (report §12), D-13 … D-15 (§17); C-D1 … C-D5 (§18, recorded 2026-12-07) |
-| G10-DATASET | 010-001 acceptance (task document §8) | **APPROVED WITH CONDITIONS** (2026-12-07); conditions verified, **final approval pending** | I-1 approved; I-2 approved with conditions; C-D2, C-D3, C-D5 verified in Unit 010-001; C-D1, C-D4 recorded as requirements (report 010-001 §10) |
-| G10-PROJECT | Two synthetic projects run validate → report end to end on CPU; isolation tests pass | PENDING | Must meet C-D1, C-D4 and the C-D5 propagation (§18) |
+| G10-DATASET | 010-001 acceptance (task document §8) | **APPROVED** (final, 2026-12-07) | I-1 approved; I-2 approved with conditions; R-1 … R-4 accepted; C-D2, C-D3, C-D5 verified in Unit 010-001; C-D1, C-D4 recorded as requirements (report 010-001 §10); §19 |
+| G10-PROJECT | Two synthetic projects run validate → report end to end on CPU; isolation tests pass | **APPROVED WITH CONDITIONS** (2026-12-08) | C-D1, C-D4, C-D5 propagation met; TASK-010-002 A1 … A10 PASS; P-1 approved; P-2, P-3 approved with conditions, verified (report 010-002 §17); CPU-only until Unit 010-004 |
 | G10-FORMATS | Per format: conformance suite passes on an authorized real fixture; matrix updated | PENDING | |
 | G10-INSTANCE | Preflight refuses every detectable unsupported configuration (ADR-010B table); an instance never selects an ungranted GPU (fake inventories, no CUDA); two instances run concurrently without interference | PENDING | F-10-1; C-D1, C-D4 |
 | G10-RELEASE-CPU | DATASET, PROJECT, INSTANCE, and at least one non-CZI format SUPPORTED | PENDING | C-D1: separate from GPU release |
@@ -270,11 +272,11 @@ The architecture reviewer issued these conditions with G10-ARCHITECTURE; they we
 
 | ID | Condition | Recorded in | Unit 010-001 | Later units |
 |---|---|---|---|---|
-| **C-D1** Execution and release boundaries | CPU functional acceptance and scientific GPU release are separate gates. AGDX inventory is not a prerequisite for SPEC-010/011 development. Scientific CUDA execution stays prohibited until hardware validation and scientific authorization. F-B7 is mandatory before hardware certification. F-10-1 belongs to Unit 010-004 | §11, §17; ADR-010B D9 | Met: CPU only, no CUDA path, no GPU or inventory change, F-B7 and F-10-1 untouched | 010-002 refuses `device: cuda`; 010-004 implements F-10-1 |
+| **C-D1** Execution and release boundaries | CPU functional acceptance and scientific GPU release are separate gates. AGDX inventory is not a prerequisite for SPEC-010/011 development. Scientific CUDA execution stays prohibited until hardware validation and scientific authorization. F-B7 is mandatory before hardware certification. F-10-1 belongs to Unit 010-004 | §11, §17; ADR-010B D9 | Met: CPU only, no CUDA path, no GPU or inventory change, F-B7 and F-10-1 untouched | 010-002 refuses `device: cuda` (implemented: `ExecutionResources`, `test_cuda_requests_are_refused_at_validate`); 010-004 implements F-10-1 |
 | **C-D2** Slide identity | Deterministic, namespace-qualified slide→image rule that keeps the slide id, yields a valid existing `ImageId`, separates datasets and case-sensitive ids, survives relocation, detects collisions, ignores labels and tasks, preserves historical SurGen identities; inputs, encoding, digest length, collisions, versioning and namespace/version consequences documented; `ImageId` grammar unchanged | ADR-010A D6; reference §1.1 | Met by `namespaced@1`; SurGen keeps `lowercase@1` | — |
 | **C-D3** Dataset and task independence | Dataset records facts and raw labels; bindings interpret. Bindings reuse verified embeddings under existing identity and compatibility rules. Task labels and class mappings never enter embedding identities. Label inheritance, missing-label policies and exclusions preserved | ADR-010A D1, D3, conditions | Met; verified with two distinct bindings over identical encoder inputs | 010-002 reuses stores only through verification and the compatibility key (ADR-010B D5) |
 | **C-D4** Researcher isolation | Independent instances only; no centralized service, API, container orchestration or shared experiment manager. Private lock namespaces give no cross-researcher GPU or storage coordination. Never assume access to every physical GPU | ADR-010B D9 | Met: nothing of the kind introduced | Requirements for 010-002 and 010-004 (ADR-010B D9) |
-| **C-D5** Scientific integrity | Without patient ids: explicit `slide_is_patient`; leakage not checkable; no patient-level independence claim; slide-level and patient-level metrics distinguished; limitations kept through serialization and binding, and retainable downstream; no historical schema changed, a separate digest-bound document where needed | ADR-010A D4; reference §2 | Met within the unit: `bound-dataset/1` records `patient_identity` and `metric_unit`, and must carry both limitations; SPEC-007 labels point at it (`label_source_version` = `bound_id`) | **010-002**: experiment records and reports must carry the bound-dataset digest, its limitations and `metric_unit`, and label metrics as slide-level; no patient-level metric is reported until a patient-aggregation unit exists (D-9) |
+| **C-D5** Scientific integrity | Without patient ids: explicit `slide_is_patient`; leakage not checkable; no patient-level independence claim; slide-level and patient-level metrics distinguished; limitations kept through serialization and binding, and retainable downstream; no historical schema changed, a separate digest-bound document where needed | ADR-010A D4; reference §2 | Met within the unit: `bound-dataset/1` records `patient_identity` and `metric_unit`, and must carry both limitations; SPEC-007 labels point at it (`label_source_version` = `bound_id`) | **010-002**: experiment records and reports must carry the bound-dataset digest, its limitations and `metric_unit`, and label metrics as slide-level; no patient-level metric is reported until a patient-aggregation unit exists (D-9). **Implemented in 010-002** (pending G10-PROJECT): `project-experiment/1` and `project-report/1` (reference §5, §8) |
 
 ## 16. Deliverables
 
@@ -283,3 +285,27 @@ The architecture reviewer issued these conditions with G10-ARCHITECTURE; they we
 - `.claude/reports/010-readiness-assessment.md`
 - `.claude/prompts/010-001-multi-tissue-foundation.md`, `.claude/architecture/010-dataset-contract.md`, `.claude/reports/010-001-multi-tissue-foundation.md`
 - `.claude/architecture/project-roadmap.md` (updated)
+- Unit 010-002: `.claude/prompts/010-002-research-project-contract.md`, `.claude/architecture/010-research-project-contract.md`, `.claude/reports/010-002-implementation-report.md`, `projects/research-examples/`
+
+## 19. Unit 010-001 final approval and Unit 010-002 authorization (2026-12-07)
+
+**Decisions recorded.** G10-ARCHITECTURE: approved with conditions. G10-DATASET: **APPROVED** (final). Unit 010-001: COMPLETE. Unit 010-002: authorized for implementation (TASK-010-002).
+
+**Accepted Unit 010-001 results:** default 1328 passed / 97 skipped / 0 failed; extended 1377 passed / 48 skipped / 0 failed; 66 new tests relative to the SPEC-010 baseline; every applicable acceptance criterion passed; all 11 C2-bound files preserved; the historical 200-file smoke listing preserved; identity and storage goldens preserved; default identity version 1. Corrections R-1 … R-4 accepted. The recorded first-run failures and evidence limitations are preserved (report 010-001 §10.6, `evidence/010-001/review-first-run-failures.txt`).
+
+**Publication.** Local commit `c053afe` was verified (clean tree; `origin/main` = `a1e05ae`, an ancestor of `c053afe`; no divergence; the reviewed diff `a1e05ae..c053afe` holds text files only, no data, credential, WSI, checkpoint, embedding or private inventory) and published by a normal fast-forward push (`a1e05ae..c053afe`). No history was rewritten; nothing was force-pushed; no trailer added.
+
+**`a1e05ae` is an intermediate published snapshot** with known validation failures and incomplete evidence: its `domain/dataset_contract.py` docstring fails `test_core_has_no_hardcoded_dataset_vendor_model_or_target[domain]`, its review evidence files are partial run-1 outputs, and `review-default.txt` line 3 (and `review-extended.txt`) contain a local home path (pytest `rootdir`). That historical occurrence is preserved (no material security or privacy issue requiring a separate decision was found); `c053afe` carries the sanitized final evidence.
+
+**Unit 010-002 conditions carried:** C-D1 (`device: cuda` refused at `validate`; no CUDA→CPU fallback; no GPU acquired), C-D4 (local command over local files; reports state that coordination is per instance), C-D5 propagation into experiment records and reports. Results: report 010-002.
+
+## 20. G10-PROJECT decision and Unit 010-002 consolidation (2026-12-08)
+
+**Decisions recorded (TASK-010-003).** G10-DATASET: APPROVED. G10-PROJECT: **APPROVED WITH CONDITIONS**. Unit 010-002 results accepted (baseline `c053afe` default 1328/97, extended 1377/48; final default 1415/97, extended 1464/48; 0 failures; 87 new tests; A1 … A10 PASS; 11 C2-bound files, the 200-file smoke listing and the identity and storage goldens preserved; default identity version 1). The first-run failure and its resolution are preserved (`evidence/010-002/first-run-failures.txt`).
+
+**Deviations.** P-1 (`research-project.yaml`) APPROVED; P-2 (infrastructure placement) and P-3 (fixture pipeline) APPROVED WITH CONDITIONS. ADR-010B D10 and the contract reference §10 record them.
+
+**Consolidation.** The fifteen verification items and the P-2/P-3 conditions were checked against the code (report 010-002 §17). No production change was needed; three tests were added for refusals that were implemented but not yet asserted (checkpoint mismatch at `extract`; re-signed record, predictions and evaluation documents; replacement of a finalized report). One statement was corrected: fixture checkpoint bytes depend on the file name (the archive prefix written by `torch.save`), not on chance.
+
+**Unit 010-003** is authorized after the consolidated publication; its baseline is the consolidated Unit 010-002 revision. G10-FORMATS PENDING; G9-GPU-VALIDATION PENDING; C2 paused; Phase D unstarted.
+

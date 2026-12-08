@@ -1094,6 +1094,83 @@ def _dataset_command(args: argparse.Namespace) -> dict[str, object]:
     return {"bound_id": bound.bound_id, "rows": len(rows), "written": str(args.out), "sha256": sha}
 
 
+# ----------------------------------------------------------- research projects (SPEC-010 Unit 002)
+
+PROJECT_NOTICE = (
+    "Research project (SPEC-010): research use only. Execution is identity version 1 on CPU; "
+    "no GPU is acquired. Metrics are slide-level. Isolation is application-level within one "
+    "researcher instance, not operating-system security."
+)
+# Exit codes of `pathology-ai-project` (the SPEC-011 Makefile wraps them unchanged).
+PROJECT_EXIT_OK = 0
+PROJECT_EXIT_USAGE = 2  # bad arguments, or no pipeline definitions found
+PROJECT_EXIT_REFUSED = 3  # invalid contract or input, isolation, integrity or provenance refusal
+PROJECT_EXIT_PREREQUISITE = 4  # an earlier stage has not run; it is never run implicitly
+PROJECT_EXIT_BUSY = 5  # another command of the project (or a store / experiment) is in progress
+
+
+def project_main(argv: Sequence[str] | None = None) -> int:
+    """`pathology-ai-project`: one declarative research project drives validation, planning,
+    extraction, training, evaluation and reporting through the existing stages. JSON on stdout;
+    `pathology-ai-project: <CODE>: <message>` on stderr with exit code 3, 4 or 5 otherwise."""
+    from bootstrap import build_research_projects
+    from domain.errors import (
+        EmbeddingStoreBusyError,
+        ExperimentBusyError,
+        ProjectBusyError,
+        ProjectPrerequisiteError,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="pathology-ai-project",
+        description="Research projects (SPEC-010): validate, plan, extract, train, evaluate, "
+        "report. Research use.",
+    )
+    parser.add_argument("--root", type=Path, default=None, help="directory with pipelines/")
+    sub = parser.add_subparsers(dest="command", required=True)
+    help_text = {
+        "init": "write a template, or claim and lay out the artifact root (never overwrites)",
+        "validate": "check the project, dataset, binding, pipeline and inputs (writes nothing)",
+        "plan": "stages done, reusable, missing or blocked (writes nothing, runs nothing)",
+        "extract": "patch embedding of every eligible slide (reuses finalized stores)",
+        "train": "MIL training (reuses a published checkpoint; never evaluates)",
+        "evaluate": "slide-level predictions and metrics (never trains)",
+        "report": "report facts from the records (never evaluates)",
+    }
+    for name, text in help_text.items():
+        cmd = sub.add_parser(name, help=text)
+        cmd.add_argument(
+            "--project", type=Path, required=True, help="project directory or research-project.yaml"
+        )
+        if name == "validate":
+            cmd.add_argument("--check-files", action="store_true", help="existence and format")
+            cmd.add_argument("--verify-checksums", action="store_true", help="full-file SHA-256")
+    args = parser.parse_args(argv)
+    try:
+        service = build_research_projects(args.root)
+        command = getattr(service, args.command)
+        if args.command == "validate":
+            report = command(
+                args.project, check_files=args.check_files, verify_checksums=args.verify_checksums
+            )
+        else:
+            report = command(args.project)
+    except DefinitionsRootError as exc:
+        parser.exit(PROJECT_EXIT_USAGE, f"pathology-ai-project: error: {exc}\n")
+    except DomainError as exc:
+        code = (
+            PROJECT_EXIT_PREREQUISITE
+            if isinstance(exc, ProjectPrerequisiteError)
+            else PROJECT_EXIT_BUSY
+            if isinstance(exc, ProjectBusyError | EmbeddingStoreBusyError | ExperimentBusyError)
+            else PROJECT_EXIT_REFUSED
+        )
+        parser.exit(code, f"pathology-ai-project: {exc.code}: {exc}\n")
+    json.dump({"notice": PROJECT_NOTICE, "command": args.command, **report}, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return PROJECT_EXIT_OK
+
+
 # --------------------------------------------------------------- orchestration (SPEC-009 Unit 004)
 
 _UNITS = {"": 1, "B": 1, "KIB": 2**10, "MIB": 2**20, "GIB": 2**30, "TIB": 2**40}

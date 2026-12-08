@@ -1,0 +1,157 @@
+warning: `VIRTUAL_ENV=~/ufsc/pathology-ai/.venv` does not match the project environment path `.venv` and will be ignored; use `--active` to target the active environment instead
+============================= test session starts ==============================
+platform darwin -- Python 3.12.13, pytest-9.1.1, pluggy-1.7.0
+rootdir: <worktree of c053afe>
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1
+collected 1425 items
+
+tests/architecture/test_dependency_rules.py ............................ [  1%]
+................................................................         [  6%]
+tests/contract/test_api_contracts.py ............................        [  8%]
+tests/contract/test_checkpoint_publication.py ..............             [  9%]
+tests/contract/test_cohort_sources.py .................                  [ 10%]
+tests/contract/test_dataset_documents.py .....                           [ 10%]
+tests/contract/test_embedding_store.py ..................                [ 12%]
+tests/contract/test_identity_v2.py ..........................            [ 14%]
+tests/contract/test_job_ledger.py ................                       [ 15%]
+tests/contract/test_local_wsi_inventory.py ..........                    [ 15%]
+tests/contract/test_mil_checkpoints.py ..........                        [ 16%]
+tests/contract/test_orchestration_processes.py ....................      [ 17%]
+tests/contract/test_port_conformance.py .                                [ 18%]
+tests/contract/test_reader_conformance.py ...s.......................... [ 20%]
+.....s.                                                                  [ 20%]
+tests/contract/test_reader_contracts.py ............                     [ 21%]
+tests/contract/test_storage_locking.py ........................          [ 23%]
+tests/integration/test_c2_pilot_tools.py ........................        [ 24%]
+tests/integration/test_cohort_inventory_pilot.py ...                     [ 25%]
+tests/integration/test_cohort_split_handover.py ....                     [ 25%]
+tests/integration/test_czi_reader.py ...................                 [ 26%]
+tests/integration/test_dataset_formats.py ......                         [ 27%]
+tests/integration/test_dataset_onboarding.py .......                     [ 27%]
+tests/integration/test_declarative_v2.py ...................             [ 28%]
+tests/integration/test_embedding_pipeline.py ..........................  [ 30%]
+tests/integration/test_foundation_pipeline.py .............              [ 31%]
+tests/integration/test_hard_kill_recovery.py .......                     [ 32%]
+tests/integration/test_hardware_scenarios_local.py .........             [ 32%]
+tests/integration/test_hardware_validation.py sssssssssssssss            [ 33%]
+tests/integration/test_identity_v2_hardware.py sss                       [ 34%]
+tests/integration/test_identity_v2_pipeline.py ...........               [ 34%]
+tests/integration/test_linux_source_integrity.py sssssss                 [ 35%]
+tests/integration/test_mil_identity_v2.py .......                        [ 35%]
+tests/integration/test_mil_training.py ..............                    [ 36%]
+tests/integration/test_numerics_hardware.py ssssssss                     [ 37%]
+tests/integration/test_numerics_mil_v2.py .........                      [ 37%]
+tests/integration/test_numerics_v2_pipeline.py ............              [ 38%]
+tests/integration/test_orchestration_completion.py .............         [ 39%]
+tests/integration/test_orchestration_devices.py ...............          [ 40%]
+tests/integration/test_orchestration_hardware.py sssss                   [ 41%]
+tests/integration/test_orchestration_recovery.py ....................... [ 42%]
+....                                                                     [ 43%]
+tests/integration/test_orchestration_source_integrity.py .............   [ 43%]
+tests/integration/test_orchestration_timeouts.py ...........             [ 44%]
+tests/integration/test_preprocessing_pipeline.py ....................    [ 46%]
+tests/integration/test_real_uni_mil.py .sss                              [ 46%]
+tests/integration/test_real_wsi_embedding.py ......                      [ 46%]
+tests/integration/test_real_wsi_fixtures.py ..........                   [ 47%]
+tests/integration/test_real_wsi_foundation.py ..sss                      [ 47%]
+tests/integration/test_real_wsi_preprocessing.py ......                  [ 48%]
+tests/integration/test_smoke_e2e_artifacts.py .                          [ 48%]
+tests/integration/test_storage_format_preservation.py ......             [ 48%]
+tests/integration/test_storage_stress.py ......                          [ 49%]
+tests/integration/test_surgen_cohort_manifest.py ...                     [ 49%]
+tests/integration/test_surgen_dataset_adapter.py ..                      [ 49%]
+tests/integration/test_synthetic_flows.py ....................           [ 50%]
+tests/unit/test_bootstrap_resources.py ........                          [ 51%]
+tests/unit/test_cohort_contracts.py .....................                [ 52%]
+tests/unit/test_config_adapter.py ...........                            [ 53%]
+tests/unit/test_continuation_policy.py .......                           [ 54%]
+tests/unit/test_dataset_contract.py .....................                [ 55%]
+tests/unit/test_embedding_contracts.py ................................. [ 58%]
+..                                                                       [ 58%]
+tests/unit/test_execution_profile.py ................................... [ 60%]
+.........................                                                [ 62%]
+tests/unit/test_foundation_runtime.py ........................           [ 64%]
+tests/unit/test_hardware_authorizations.py ...............               [ 65%]
+tests/unit/test_hardware_catalog.py .................................... [ 67%]
+...................                                                      [ 68%]
+tests/unit/test_hybrid_split.py ....                                     [ 69%]
+tests/unit/test_ids_geometry.py ......................                   [ 70%]
+tests/unit/test_image_preprocessing.py ................                  [ 71%]
+tests/unit/test_imaging_registry.py ..........                           [ 72%]
+tests/unit/test_job_inputs.py ......                                     [ 73%]
+tests/unit/test_mil_contracts.py ....................................... [ 75%]
+............                                                             [ 76%]
+tests/unit/test_mil_metrics.py ...............                           [ 77%]
+tests/unit/test_mil_models.py ....................                       [ 79%]
+tests/unit/test_mil_rng_isolation.py ..........                          [ 79%]
+tests/unit/test_numerical_context.py ...........................         [ 81%]
+tests/unit/test_orchestration_domain.py ................................ [ 83%]
+.............                                                            [ 84%]
+tests/unit/test_pilot_selection.py .......................               [ 86%]
+tests/unit/test_pipeline_validation.py ...................               [ 87%]
+tests/unit/test_preprocessing_contracts.py ....................          [ 89%]
+tests/unit/test_reading_contracts.py .......................             [ 90%]
+tests/unit/test_source_binding.py .......................s.........      [ 93%]
+tests/unit/test_task_binding.py .....................                    [ 94%]
+tests/unit/test_tissue_detection.py .............                        [ 95%]
+tests/unit/test_torch_encoders.py ........................s.             [ 97%]
+tests/unit/test_validation_prediction_job.py .................           [ 98%]
+tests/unit/test_wsi_inventory.py .....................                   [100%]
+
+------------- SPEC-009 validation status (never counted as passed) -------------
+BLOCKED BY HARDWARE: 39
+BLOCKED BY AUTHORIZATION: 0
+BLOCKED BY DEPLOYMENT PREREQUISITES: 0
+BLOCKED BY PLATFORM: 1
+FAILED: 0
+=========================== short test summary info ============================
+SKIPPED [1] tests/contract/test_reader_conformance.py:184: UNSUPPORTED: in-memory reference image has no file content to detect
+SKIPPED [1] tests/contract/test_reader_conformance.py:285: UNSUPPORTED: in-memory reference image holds no file handle
+SKIPPED [1] tests/integration/test_hardware_validation.py:74: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:119: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:132: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:152: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:209: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:259: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:300: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:348: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:482: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:508: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:534: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:565: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_hardware_validation.py:609: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/hardware_support.py:843: BLOCKED BY HARDWARE: V14 needs the Linux target host (darwin here)
+SKIPPED [1] tests/hardware_support.py:843: BLOCKED BY HARDWARE: V15 needs the Linux target host (darwin here)
+SKIPPED [1] tests/integration/test_identity_v2_hardware.py:19: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_identity_v2_hardware.py:32: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_identity_v2_hardware.py:40: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:42: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:57: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [2] tests/integration/test_linux_source_integrity.py:69: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:91: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:110: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_linux_source_integrity.py:119: BLOCKED BY HARDWARE: needs the Linux target host (Unit 005-C)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:56: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:85: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:102: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:118: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:172: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:183: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:209: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_numerics_hardware.py:227: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:166: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:191: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:222: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:363: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_orchestration_hardware.py:381: BLOCKED BY HARDWARE: needs two or more NVIDIA CUDA devices (0 available)
+SKIPPED [1] tests/integration/test_real_uni_mil.py:165: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_uni_mil.py:171: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_uni_mil.py:192: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_wsi_foundation.py:211: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_wsi_foundation.py:224: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/integration/test_real_wsi_foundation.py:260: real UNI weights not configured: set PATHOLOGY_AI_UNI_CHECKPOINT (UNVERIFIED)
+SKIPPED [1] tests/unit/test_source_binding.py:269: BLOCKED BY PLATFORM: Linux
+SKIPPED [1] tests/unit/test_torch_encoders.py:296: BLOCKED BY HARDWARE: needs an NVIDIA CUDA device (0 available)
+================= 1377 passed, 48 skipped in 637.64s (0:10:37) =================

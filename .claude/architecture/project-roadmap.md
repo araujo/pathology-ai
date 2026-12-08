@@ -1,7 +1,7 @@
 # Project Roadmap — Direction After SPEC-009
 
 **Recorded:** 2026-11-29, at the request of the architecture reviewer (SPEC-009 Unit 001 review). **Updated:** 2026-12-03 (SPEC-009 Unit 004 review §5: researcher experience); 2026-12-06 (priority change: researcher release before AGDX certification; SPEC-010 proposed)
-**Status:** Direction. SPEC-010 is **accepted with conditions** (G10-ARCHITECTURE approved with conditions, 2026-12-06); Unit 010-001 is implemented (G10-DATASET approved with conditions, final approval pending, 2026-12-07); Units 010-002 … 010-006 are not authorized. SPEC-011 is not specified.
+**Status:** Direction. SPEC-010 is **accepted with conditions** (G10-ARCHITECTURE approved with conditions, 2026-12-06); Unit 010-001 is complete (G10-DATASET **approved**, 2026-12-07; `c053afe` published); Unit 010-002 (research project contract and `pathology-ai-project`) is complete (G10-PROJECT **approved with conditions**, 2026-12-08; consolidated and published); Unit 010-003 (format conformance) is authorized; Units 010-004 … 010-006 are not authorized. SPEC-011 is not specified.
 
 ## Current position (2026-12-06)
 
@@ -9,7 +9,7 @@
 |---|---|
 | SPEC-008 (SurGen MSI) | The **historical experimental baseline**. Phase C2 is paused (2 of 5 pilot WSIs pinned); Phase D has not started. The technical smoke E2E run passed (report 008-smoke-e2e) |
 | SPEC-009 (multi-GPU execution) | Units 001–004 approved with conditions. Unit 005-A approved and published. Units **005-B and 005-C deferred** (AGDX inventory, deployment and hardware validation). **G9-GPU-VALIDATION: PENDING.** Multi-GPU execution is NO-GO; production CUDA remains prohibited (N-6) |
-| SPEC-010 (multi-tissue onboarding, generic training) | **Accepted with conditions**: `.claude/specs/010-multi-tissue-dataset-onboarding.md`, ADR-010A/B, report 010-readiness-assessment, TASK-010-001. G10-ARCHITECTURE approved with conditions (D-1 … D-15, C-D1 … C-D5). Unit 010-001 implemented; G10-DATASET approved with conditions, final approval pending |
+| SPEC-010 (multi-tissue onboarding, generic training) | **Accepted with conditions**: `.claude/specs/010-multi-tissue-dataset-onboarding.md`, ADR-010A/B, report 010-readiness-assessment, TASK-010-001. G10-ARCHITECTURE approved with conditions (D-1 … D-15, C-D1 … C-D5). Unit 010-001 complete (G10-DATASET approved, 2026-12-07). Unit 010-002 complete (G10-PROJECT approved with conditions, 2026-12-08). Unit 010-003 authorized; G10-FORMATS pending |
 | SPEC-011 (researcher experience) | Direction only; consumes the SPEC-010 project CLI |
 | Default identity version | 1 |
 
