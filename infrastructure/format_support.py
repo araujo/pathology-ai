@@ -1,8 +1,10 @@
 """Image format codes a dataset may declare, and their reader support status (SPEC-010 Unit 001).
 
 The statuses mirror the reader capability matrix (`.claude/architecture/003-reader-capability-
-matrix.md`) and report 010 §7. A format is `supported` only when a real fixture has been tested in
-this repository; extending the list is a reader change (Unit 010-003), never a dataset option.
+matrix.md`) and `.claude/architecture/010-format-compatibility.md`. A format is `supported` only
+when a real fixture has been tested in this repository (D-5); `unverified` means an adapter claims
+it with synthetic conformance only. Within a format the adapter refuses every untested variant
+(layout, encoding, pixel type). Extending the list is a reader change, never a dataset option.
 The core (`domain`, `application`) knows no format by name: this table is injected.
 """
 
@@ -19,15 +21,20 @@ FORMAT_SUPPORT = MappingProxyType(
     {
         "aperio-svs": FormatStatus(
             FormatSupport.SUPPORTED,
-            "openslide (vendor aperio): single-level JPEG tested (F-SVS-01); multi-level and "
-            "JPEG 2000 SVS are UNVERIFIED",
+            "openslide (vendor aperio): real-fixture validated variants: JPEG/RGB single-level "
+            "(F-SVS-01) and multi-level (F-SVS-02), JPEG 2000 33005 (F-SVS-03) and 33003 "
+            "(F-SVS-04) multi-level; other level encodings are refused; validation reports each "
+            "file's variant and its evidence",
         ),
         "dicom-wsi": FormatStatus(
             FormatSupport.OUT_OF_SCOPE, "DICOM WSI is out of scope (SPEC-003)"
         ),
         "generic-tiff": FormatStatus(
-            FormatSupport.UNSUPPORTED,
-            "OpenSlide vendor generic-tiff is not allow-listed (SPEC-010 Unit 010-003)",
+            FormatSupport.UNVERIFIED,
+            "openslide (vendor generic-tiff): JPEG/YCbCr multi-level real-fixture validated "
+            "except physical spacing (F-TIFF-01 carries placeholder resolution tags); none, "
+            "Adobe deflate and JPEG/RGB synthetic only; implausible resolution is reported as "
+            "unknown spacing; OME-TIFF, SubIFD pyramids and other encodings are refused",
         ),
         "hamamatsu-ndpi": FormatStatus(FormatSupport.UNSUPPORTED, _UNSUPPORTED),
         "leica-scn": FormatStatus(FormatSupport.UNSUPPORTED, _UNSUPPORTED),

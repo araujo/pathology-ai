@@ -35,6 +35,24 @@ Tests read real fixtures through environment variables. When a variable is unset
 | Licence | **CC0-1.0** (OpenSlide test-data `index.json`) |
 | Expected metadata (asserted) | 2220×2967. 1 level. 0.499 µm/px. Objective power 20. RGBA. |
 
+
+### F-SVS-02 … F-SVS-04, F-TIFF-01 (SPEC-010 Unit 010-003-B)
+
+Acquired 2026-12-08 under TASK-010-003-B §4 (owner authorization of four named OpenSlide test files) for engineering reader conformance only (no clinical or scientific use). Source: `https://openslide.cs.cmu.edu/download/openslide-testdata/` (official OpenSlide test data; HTTP 200 on 2026-12-08). Publisher metadata: `index.json` fetched 2026-12-08 (identical to the 2026-10-16 copy) and the directory listings' licence column. Stored outside the repository in the local fixture directory (`<fixture root>`, beside F-SVS-01); never committed. For each file the local SHA-256 (computed after download with `hashlib`) **equals** the publisher's `index.json` value, and the size is identical. Acquisition record: `.claude/reports/evidence/010-003/acquisition-record.txt`; structure: `evidence/010-003/real-structure.txt`.
+
+| Field | F-SVS-02 | F-SVS-03 | F-SVS-04 | F-TIFF-01 |
+|---|---|---|---|---|
+| Original file | `Aperio/CMU-1.svs` | `Aperio/CMU-1-JP2K-33005.svs` | `Aperio/JP2K-33003-1.svs` | `Generic-TIFF/CMU-1.tiff` |
+| Licence / terms | CC0-1.0 (listing links the CC0 1.0 deed) | CC0-1.0 | publisher statement: "Free to use and distribute, with or without modification" (`index.json`: `distributable`; no standard licence id; no credit stated) | CC0-1.0 |
+| Size (bytes) | 177,552,579 | 132,565,343 | 63,847,265 | 204,117,846 |
+| SHA-256 (publisher = local) | `00a3d54482cd707abf254fe69dccc8d06b8ff757a1663f1290c23418c480eb30` | `9a1923cd9bcb260ba4d99d64f8d6e32550648c332ba48817f920662f3a513420` | `6205ccf75a8fa6c32df7c5c04b7377398971a490fb6b320d50d91f7ba6a0e6fd` | `73a7e89bc15576587c3d68e55d9bf92f09690280166240b48ff4b48230b13bcd` |
+| Environment variable | `PATHOLOGY_AI_WSI_FIXTURE_SVS_MULTILEVEL` | `PATHOLOGY_AI_WSI_FIXTURE_SVS_JP2K` | `PATHOLOGY_AI_WSI_FIXTURE_SVS_JP2K_YCBCR` | `PATHOLOGY_AI_WSI_FIXTURE_TIFF` |
+| Detected vendor / format | `aperio` / `aperio-svs` | `aperio` / `aperio-svs` | `aperio` / `aperio-svs` | `generic-tiff` / `generic-tiff` |
+| Layout / level encoding | 3 tiled levels, 256-px tiles, JPEG/RGB; untiled thumbnail, LZW label, JPEG macro | 3 tiled levels, 240-px tiles, JPEG 2000 33005 (RGB) | 3 tiled levels, 256-px tiles, JPEG 2000 33003 (YCbCr samples, chroma 2:1 horizontally) | 9 tiled top-level directories (reduced levels NewSubfileType=1), 256-px tiles, JPEG/YCbCr |
+| Levels | 46000×32914, 11500×8228, 2875×2057 | 46000×32893, 11500×8223, 2875×2055 | 15374×17497, 3843×4374, 1921×2187 | 46000×32914 … 179×128 (÷2 each) |
+| OpenSlide downsamples | 1, 4.0001, 16.0005 | 1, 4.0001, 16.0032 | 1, 4.0004, 8.0018 | 1, 2, 4.0001, 8.0002, … 257.06 |
+| Spatial resolution | 0.499 µm/px (Aperio `MPP`), 20× | 0.499 µm/px, 20× | 0.2498 µm/px, 40× | **XResolution 10 px/cm** → OpenSlide 1000 µm/px: a converter placeholder (same scan as CMU-1, 0.499 µm/px); reported as unknown by the adapter |
+
 ## 2. Synthetic-format fixtures (always run)
 
 The CZI adapter tests (`tests/integration/test_czi_reader.py`, `tests/contract/test_reader_contracts.py`) write tiny CZI files with pylibCZIrw into `tmp_path`. The pattern was adapted from `digital-pathology/tests/pipeline/czi_fixtures.py`. The files cover:
@@ -50,11 +68,18 @@ The CZI adapter tests (`tests/integration/test_czi_reader.py`, `tests/contract/t
 
 These files contain no patient data and are not counted as real WSIs for AC-002.
 
+**Gen-TIFF (SPEC-010 Unit 010-003).** `tests/tiff_support.py` writes synthetic tiled pyramids into `tmp_path`: 1536×1024 level 0 at 0.25 µm/px, 3 levels (downsample 1/2/4), 256-px tiles, 128-px blocks whose colour encodes the block's (column, row). Variants: generic TIFF none, Adobe deflate, JPEG/YCbCr, JPEG/RGB; Aperio layout JPEG/RGB, JPEG 2000 33005 and 33003; tifffile pyramids with resolution in centimetres or inches, anisotropic, absent or ResolutionUnit none; sparse tiles; refused layouts (SubIFD, OME-TIFF, unmarked levels, 16-bit, RGBA, LZW, JPEG 2000 in generic TIFF, Aperio deflate, JPEG colour contradiction, strips). Writers: `tifffile` (development dependency, D-5) and a minimal standard-library TIFF writer for tiles encoded by Pillow (installed with the `openslide` extra). Deterministic per write; parameters and checksums: `.claude/reports/evidence/010-003/synthetic-fixtures.txt`. Not real WSIs; never committed.
+
 ## 3. Reproducing
 
 ```bash
 export PATHOLOGY_AI_WSI_FIXTURE_CZI=~/Downloads/digital-pathology-test/SR1482_40X_HE_T198_01.czi
 export PATHOLOGY_AI_WSI_FIXTURE_SVS=~/pathology-ai-fixtures/openslide/CMU-1-Small-Region.svs
+# Unit 010-003-B (paths relative to the local fixture directory):
+# PATHOLOGY_AI_WSI_FIXTURE_SVS_MULTILEVEL=<fixture root>/CMU-1.svs
+# PATHOLOGY_AI_WSI_FIXTURE_SVS_JP2K=<fixture root>/CMU-1-JP2K-33005.svs
+# PATHOLOGY_AI_WSI_FIXTURE_SVS_JP2K_YCBCR=<fixture root>/JP2K-33003-1.svs
+# PATHOLOGY_AI_WSI_FIXTURE_TIFF=<fixture root>/Generic-TIFF/CMU-1.tiff
 uv run pytest -q -W error -rs
 # Fetch F-SVS-01 (CC0) again if needed:
 curl -sSLO https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/CMU-1-Small-Region.svs
@@ -65,7 +90,10 @@ curl -sSLO https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/CMU-1
 
 | Format | Status |
 |---|---|
-| Multi-level SVS | none. Candidate: OpenSlide `CMU-1.svs` (CC0, about 170 MB), needs approval |
-| Generic pyramidal TIFF / OME-TIFF | none. Candidates: OpenSlide `Generic-TIFF/CMU-1.tiff`, or a pyramid generated with tifffile |
+| Multi-level SVS | F-SVS-02 (2026-12-08) |
+| JPEG 2000 SVS | F-SVS-03 (33005), F-SVS-04 (33003) (2026-12-08) |
+| Generic pyramidal TIFF with **valid** spatial metadata | none: F-TIFF-01 has placeholder resolution tags. Needed to promote `generic-tiff` beyond `unverified` (e.g. an authorized CAMELYON or PANDA slide) |
+| Generic TIFF none / deflate / JPEG-RGB (real) | none; synthetic only |
+| OME-TIFF | none; refused by the adapter |
 | Multi-scene real CZI | none. Generated 2-scene CZI only |
 | CZI with non-integer pyramid ratios | none |

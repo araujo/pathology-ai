@@ -48,6 +48,9 @@ dev = [
     "types-jsonschema>=4.23",
     # Exercise both optional reader adapters in the development environment.
     "pathology-ai[czi,openslide,embedding]",
+    # Synthetic pyramidal TIFF fixtures for reader conformance (SPEC-010 D-5); never a runtime
+    # dependency: the readers do not import it.
+    "tifffile>=2025.1",
 ]
 
 [tool.hatch.version]

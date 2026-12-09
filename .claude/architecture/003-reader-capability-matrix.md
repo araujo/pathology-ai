@@ -1,6 +1,6 @@
 # 003 — Reader Capability Matrix
 
-**Status:** Implemented for SPEC-003 (Accepted 2026-10-16). Last verified 2026-10-16.
+**Status:** Implemented for SPEC-003 (Accepted 2026-10-16). Last verified 2026-10-16. Extended by SPEC-010 Unit 010-003 (2026-12-08; real fixtures F-SVS-02…04, F-TIFF-01 added by TASK-010-003-B; G10-FORMATS APPROVED WITH CONDITIONS; consolidated C-F1 … C-F5 by TASK-010-004, 2026-12-09): §3 updated, §3.1–§3.3 added; dataset-level view in `010-format-compatibility.md`.
 **Related:** `../specs/003-medical-imaging-formats-and-readers.md`, `../adr/003-medical-imaging-reader-architecture.md`, `003-imaging-fixture-inventory.md`, `../reports/003-medical-imaging-formats-and-readers.md`
 
 ## Labels
@@ -19,13 +19,14 @@ Two kinds of fixture are cited:
 
 - **F-CZI-01** and **F-SVS-01** are real whole-slide images.
 - **Gen-CZI** files are written by pylibCZIrw in `tmp_path` at test time. They contain synthetic content and are decoded by the real decoder, but they are not real WSIs.
+- **Gen-TIFF** files (Unit 010-003) are written by `tests/tiff_support.py` at test time (tifffile for none/deflate; a minimal TIFF writer for tiles encoded by Pillow: JPEG, JPEG 2000; Aperio layout by ImageDescription). Synthetic content decoded by OpenSlide; not real scanner output. A **TESTED (Gen-TIFF)** cell is synthetic evidence only.
 
 ## 1. Adapters shipped
 
 | Adapter | Package | Optional extra | Backend (tested version) | Format codes claimed | Licence |
 |---|---|---|---|---|---|
 | `czi-pylibczirw` | `plugins/imaging/czi/` | `pathology-ai[czi]` | pylibczirw 6.1.0 | `zeiss-czi` | LGPL-3.0. Approved for research and prototyping; commercial redistribution needs a separate compliance review. |
-| `openslide` | `plugins/imaging/openslide/` | `pathology-ai[openslide]` | openslide-python 1.4.6, OpenSlide 4.0.1 (openslide-bin 4.0.1.2) | `aperio-svs` only | LGPL-2.1 (openslide-bin bundles further permissive licences) |
+| `openslide` | `plugins/imaging/openslide/` | `pathology-ai[openslide]` | openslide-python 1.4.6, OpenSlide 4.0.1 (openslide-bin 4.0.1.2) | `aperio-svs`, `generic-tiff` (since Unit 010-003), tested layouts and level encodings only | LGPL-2.1 (openslide-bin bundles further permissive licences) |
 
 The `czi` extra pulls in `cmake` as a declared runtime dependency of pylibczirw 6.1.0. It is not used at runtime by this adapter.
 
@@ -68,7 +69,40 @@ The `czi` extra pulls in `cmake` as a declared runtime dependency of pylibczirw 
 | Out-of-bounds | **TESTED**: rejected before decoding. OpenSlide itself returns alpha=0 padding (**PROBED**). |
 | Cleanup | **TESTED**: the file-descriptor count returns to baseline. |
 
-**Not claimed:** general SVS compatibility. One small, single-level JPEG SVS has been tested. JPEG 2000 SVS, multi-level SVS and other Aperio variants are untested.
+**Not claimed:** general SVS compatibility. One small, single-level JPEG SVS has been tested on a real file. *(SPEC-003 statement, historical; Unit 010-003 adds the real-fixture variants of §3.1. General SVS compatibility is still not claimed.)*
+
+### 3.1 Aperio variants (Unit 010-003)
+
+| Capability | Status and evidence |
+|---|---|
+| Level-encoding gate | **TESTED**. Accepted tiled-level encodings: JPEG/RGB, JPEG 2000 33003 and 33005 (Photometric RGB); 8-bit, 3 contiguous unsigned samples. Others refused with `UNSUPPORTED_READ_OPERATION` before OpenSlide decodes. F-SVS-01 … F-SVS-04 all pass the gate |
+| Multi-level JPEG | **TESTED** (F-SVS-02, real; Gen-TIFF). Detection, structure (= tifffile), 3 levels, spacing = Aperio `MPP`, coordinates, pixels equal to an independent Pillow decode (§3.3), boundaries, tissue / planning / extraction (conformance subject `f-svs-multilevel`), research-project extraction |
+| JPEG 2000 33005 | **TESTED** (F-SVS-03, real; Gen-TIFF), as above |
+| JPEG 2000 33003 | **TESTED** (F-SVS-04, real; Gen-TIFF), as above; Pillow vs OpenSlide ≤ 1 at level 0 (YCbCr→RGB rounding) |
+| Pyramid completeness | **TESTED**: every tiled directory must be an OpenSlide level with the same size, else refused |
+| Level downsample | **Changed (010-003-B)**: the domain receives the smaller axis ratio of each level (OpenSlide's mean ratio made the far edge of real levels overshoot level 0, refusing tissue detection); reads are located with OpenSlide's own downsample. Single-level F-SVS-01 unchanged |
+| Description stability | Spacing source and acquisition of Aperio descriptions unchanged. Read provenance of non-integer levels gains the sub-pixel transformation (§3.3); F-SVS-01 (single level) is unaffected |
+| JPEG colour consistency (C-F4, TASK-010-004) | **TESTED**: the generic-TIFF check (§3.2) now covers Aperio JPEG levels: tile 0 at open and every tile a read covers; a tile declaring YCbCr (JFIF, Adobe transform 1) under Photometric RGB is refused. Probed before the change: such a tile decoded silently with max error 139. Real Aperio tiles declare nothing (24,943 tiles of F-SVS-01/02 scanned); F-SVS-01 … F-SVS-04 unaffected. Not detectable, not claimed: YCbCr samples in a tile that declares nothing or declares RGB; colour markers in shared JPEGTables (real tables hold DQT/DHT only). Evidence: `.claude/reports/evidence/010-004/cf4-aperio-jpeg-colour.txt` |
+| Spatial consistency (C-F1, TASK-010-004) | **TESTED**: level-0 mapping error of the single-downsample representation measured by registration against level 0 (≤ one level pixel at the far edge; no drift on integer-ratio levels); mask, plan, read, provenance and stored coordinates agree exactly. `010-format-compatibility.md` §1 |
+
+### 3.2 Generic pyramidal TIFF: OpenSlide 4.0.1 vendor `generic-tiff` (Unit 010-003)
+
+| Capability | Status and evidence (Gen-TIFF; real F-TIFF-01 for JPEG/YCbCr since 010-003-B) |
+|---|---|
+| Content detection | **TESTED**: `detect_format` = `generic-tiff`, extension ignored; probe detail names the level encodings |
+| Layout | **TESTED**: tiled first directory; reduced levels in top-level directories marked NewSubfileType=1. SubIFD pyramids and unmarked reduced levels are **NO** (OpenSlide exposes one level; refused). OME-TIFF refused |
+| Encodings | **TESTED**: none, Adobe deflate (exact), JPEG/YCbCr and JPEG/RGB (≤ 3 levels). LZW, JPEG 2000 in a generic TIFF, 16-bit, RGBA: refused (tested). Other compression codes, planar, signed/float: refused by the same gate (code) |
+| JPEG colour consistency | **TESTED**: tile 0 of each JPEG level at open, and **every tile a region read covers** before OpenSlide decodes it (marker segments only, ≤ 64 KiB per tile, once per tile); a stream declaring YCbCr (JFIF) or RGB (Adobe transform 0, component ids `RGB`) against the opposite Photometric is refused. Probed before the per-tile check: a contradictory later tile was returned with max error 200, silently. Silent streams follow Photometric. Tiles never read are not checked (no full-slide scan) |
+| Levels and downsamples | **TESTED**: 3 levels, 1/2/4 |
+| Spacing | **TESTED**: XResolution/YResolution with ResolutionUnit cm or inch → `openslide.mpp-x/y`; anisotropic reported as written; absent or unit none → unknown, `missing_metadata`, never a default; spacing source recorded as `file:TIFF XResolution/YResolution/ResolutionUnit (…)` |
+| Regions, coordinates, boundaries | **TESTED** at every level: pixels, level-0 mapping, block identity at a level-0 position, edge reads, out-of-bounds refused before decoding |
+| No-data | **TESTED**: a sparse tile (byte count 0) reads alpha 0 and is reported in the valid-data mask; equal to the in-memory reference (lossless, exact) |
+| Preprocessing | **TESTED**: tissue detection, target-spacing level selection (level 1 at 0.5 µm/px), patch positions and extracted pixels; research projects end to end |
+| Real files | F-TIFF-01 (JPEG/YCbCr, 9 levels): detection, structure, levels, coordinates, pixels (§3.3), boundaries, pixel-unit planning and extraction **TESTED**. Its resolution tags are a placeholder (10 px/cm → 1000 µm/px): reported as **unknown** spacing (plausible range 0.05–20 µm/px), value recorded. Real reading of **valid** generic-TIFF resolution: not demonstrated (synthetic only) |
+
+### 3.3 Independent pixel reference and sub-pixel semantics (010-003-B)
+
+Raw tile bytes decoded by Pillow (libjpeg-turbo / OpenJPEG, shared JPEG tables merged) are compared with the adapter's regions on F-SVS-01 … F-SVS-04 and F-TIFF-01: at level 0 and at integer-downsample levels the pixels are **identical** (33003: ≤ 1, decoder YCbCr rounding). At levels whose OpenSlide downsample is not an integer, OpenSlide divides the integer level-0 location by that downsample and draws the tiles at the fractional position: a bilinear translation of at most 0.5 level-0 pixel. A bilinear model of the Pillow tiles reproduces OpenSlide's output within max 2.3 (unshifted: up to 22); such reads record the transformation in their provenance. Measurements: `.claude/reports/evidence/010-003/real-independent-reference.txt`.
 
 ## 4. Formats evaluated and not supported
 
@@ -76,7 +110,8 @@ The `czi` extra pulls in `cmake` as a declared runtime dependency of pylibczirw 
 |---|---|
 | CZI with OpenSlide 4.0.1 or libvips 8.18.7 | **NO** (PROBED): `JPEG XR compression is not supported` |
 | CZI with tifffile | **NO** (PROBED): not a TIFF file |
-| Generic pyramidal TIFF / OME-TIFF | **UNTESTED**: no fixture. OpenSlide's `generic-tiff` vendor and tifffile are DOC only. |
+| Generic pyramidal TIFF | Claimed since Unit 010-003 (`unverified`): JPEG/YCbCr real (F-TIFF-01) except physical spacing, other encodings synthetic only (§3.2); not scientifically eligible (C-F3) |
+| OME-TIFF, SubIFD pyramids | **NO**: refused (§3.2) |
 | Other OpenSlide vendors (Hamamatsu, MIRAX, Philips, DICOM, …) | **UNTESTED**: not claimed by the adapter |
 | CZI as OME-Zarr (S-BIAD1285 also publishes it) | **UNTESTED**: no reader |
 | DICOM WSI, CT/MRI volumes | Out of scope (SPEC-003 §13) |

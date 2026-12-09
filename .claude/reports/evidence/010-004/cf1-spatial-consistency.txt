@@ -1,0 +1,125 @@
+# C-F1 spatial consistency evidence (TASK-010-004 §2), 2026-12-09
+# OpenSlide 4.0.1 via openslide-python; adapter = Unit 010-003 working tree
+
+## 1. Pyramid geometry of real fixtures (size ratios; edge error = level-0 extent - ds * level size, level-0 px)
+CMU-1-Small-Region.svs 0.499
+  L0 2220x2967 native=1.000000 rx=1.000000 ry=1.000000 min=1.000000 edge_err_min=(0.000,0.000) edge_err_native=(0.000,0.000)
+CMU-1.svs 0.499
+  L0 46000x32914 native=1.000000 rx=1.000000 ry=1.000000 min=1.000000 edge_err_min=(0.000,0.000) edge_err_native=(0.000,0.000)
+  L1 11500x8228 native=4.000122 rx=4.000000 ry=4.000243 min=4.000000 edge_err_min=(0.000,2.000) edge_err_native=(-1.398,1.000)
+  L2 2875x2057 native=16.000486 rx=16.000000 ry=16.000972 min=16.000000 edge_err_min=(0.000,2.000) edge_err_native=(-1.398,1.000)
+CMU-1-JP2K-33005.svs 0.499
+  L0 46000x32893 native=1.000000 rx=1.000000 ry=1.000000 min=1.000000 edge_err_min=(0.000,0.000) edge_err_native=(0.000,0.000)
+  L1 11500x8223 native=4.000061 rx=4.000000 ry=4.000122 min=4.000000 edge_err_min=(0.000,1.000) edge_err_native=(-0.699,0.500)
+  L2 2875x2055 native=16.003163 rx=16.000000 ry=16.006326 min=16.000000 edge_err_min=(0.000,13.000) edge_err_native=(-9.094,6.500)
+JP2K-33003-1.svs 0.24979999999999999
+  L0 15374x17497 native=1.000000 rx=1.000000 ry=1.000000 min=1.000000 edge_err_min=(0.000,0.000) edge_err_native=(0.000,0.000)
+  L1 3843x4374 native=4.000375 rx=4.000520 ry=4.000229 min=4.000229 edge_err_min=(1.121,0.000) edge_err_native=(0.561,-0.638)
+  L2 1921x2187 native=8.001790 rx=8.003123 ry=8.000457 min=8.000457 edge_err_min=(5.122,0.000) edge_err_native=(2.561,-2.915)
+Generic-TIFF/CMU-1.tiff 1000
+  L0 46000x32914 native=1.000000 rx=1.000000 ry=1.000000 min=1.000000 edge_err_min=(0.000,0.000) edge_err_native=(0.000,0.000)
+  L1 23000x16457 native=2.000000 rx=2.000000 ry=2.000000 min=2.000000 edge_err_min=(0.000,0.000) edge_err_native=(0.000,0.000)
+  L2 11500x8228 native=4.000122 rx=4.000000 ry=4.000243 min=4.000000 edge_err_min=(0.000,2.000) edge_err_native=(-1.398,1.000)
+  L3 5750x4114 native=8.000243 rx=8.000000 ry=8.000486 min=8.000000 edge_err_min=(0.000,2.000) edge_err_native=(-1.398,1.000)
+  L4 2875x2057 native=16.000486 rx=16.000000 ry=16.000972 min=16.000000 edge_err_min=(0.000,2.000) edge_err_native=(-1.398,1.000)
+  L5 1437x1028 native=32.014322 rx=32.011134 ry=32.017510 min=32.011134 edge_err_min=(0.000,6.554) edge_err_native=(-4.581,3.277)
+  L6 718x514 native=64.050936 rx=64.066852 ry=64.035019 min=64.035019 edge_err_min=(22.856,0.000) edge_err_native=(11.428,-8.181)
+  L7 359x257 native=128.101872 rx=128.133705 ry=128.070039 min=128.070039 edge_err_min=(22.856,0.000) edge_err_native=(11.428,-8.181)
+  L8 179x128 native=257.061933 rx=256.983240 ry=257.140625 min=256.983240 edge_err_min=(0.000,20.145) edge_err_native=(-14.086,10.073)
+
+## 2. Real fixtures: registration of level patches against box-averaged level 0
+# best_offset_l0 = level-0 offset from the domain claim (x*ds) that best explains the patch; old_claim_shift = 2b592ef claim (x*native) minus current claim
+F-SVS-02 L1 ds=4.000000 origin level=(344,152) claim_l0=(1376.00,608.00) best_offset_l0=(+0,+0) mae=2.14 old_claim_shift=(+0.04,+0.02) mpp=0.499
+F-SVS-02 L1 ds=4.000000 q1     level=(2720,2868) claim_l0=(10880.00,11472.00) best_offset_l0=(+0,-1) mae=1.31 old_claim_shift=(+0.33,+0.35) mpp=0.499
+F-SVS-02 L1 ds=4.000000 centre level=(5936,3884) claim_l0=(23744.00,15536.00) best_offset_l0=(+0,-1) mae=1.60 old_claim_shift=(+0.72,+0.47) mpp=0.499
+F-SVS-02 L1 ds=4.000000 q3     level=(8800,6264) claim_l0=(35200.00,25056.00) best_offset_l0=(+0,+0) mae=1.76 old_claim_shift=(+1.07,+0.76) mpp=0.499
+F-SVS-02 L1 ds=4.000000 far    level=(9624,7996) claim_l0=(38496.00,31984.00) best_offset_l0=(-1,+1) mae=1.49 old_claim_shift=(+1.17,+0.97) mpp=0.499
+F-SVS-02 L2 ds=16.000000 origin level=(68,20) claim_l0=(1088.00,320.00) best_offset_l0=(-3,+2) mae=0.79 old_claim_shift=(+0.03,+0.01) mpp=0.499
+F-SVS-02 L2 ds=16.000000 q1     level=(662,699) claim_l0=(10592.00,11184.00) best_offset_l0=(+2,-3) mae=1.93 old_claim_shift=(+0.32,+0.34) mpp=0.499
+F-SVS-02 L2 ds=16.000000 centre level=(1466,953) claim_l0=(23456.00,15248.00) best_offset_l0=(+0,+1) mae=1.96 old_claim_shift=(+0.71,+0.46) mpp=0.499
+F-SVS-02 L2 ds=16.000000 q3     level=(2182,1548) claim_l0=(34912.00,24768.00) best_offset_l0=(+1,+2) mae=1.56 old_claim_shift=(+1.06,+0.75) mpp=0.499
+F-SVS-02 L2 ds=16.000000 far    level=(2388,1981) claim_l0=(38208.00,31696.00) best_offset_l0=(+5,+4) mae=1.70 old_claim_shift=(+1.16,+0.96) mpp=0.499
+F-SVS-03 L1 ds=4.000000 origin level=(344,152) claim_l0=(1376.00,608.00) best_offset_l0=(+0,+0) mae=0.85 old_claim_shift=(+0.02,+0.01) mpp=0.499
+F-SVS-03 L1 ds=4.000000 q1     level=(3692,1760) claim_l0=(14768.00,7040.00) best_offset_l0=(+0,+0) mae=0.25 old_claim_shift=(+0.22,+0.11) mpp=0.499
+F-SVS-03 L1 ds=4.000000 centre level=(5936,3885) claim_l0=(23744.00,15540.00) best_offset_l0=(+0,+0) mae=0.39 old_claim_shift=(+0.36,+0.24) mpp=0.499
+F-SVS-03 L1 ds=4.000000 q3     level=(8800,6266) claim_l0=(35200.00,25064.00) best_offset_l0=(+0,+0) mae=0.79 old_claim_shift=(+0.54,+0.38) mpp=0.499
+F-SVS-03 L1 ds=4.000000 far    level=(9624,7998) claim_l0=(38496.00,31992.00) best_offset_l0=(+0,+0) mae=0.53 old_claim_shift=(+0.59,+0.49) mpp=0.499
+F-SVS-03 L2 ds=16.000000 origin level=(68,20) claim_l0=(1088.00,320.00) best_offset_l0=(+0,+0) mae=0.68 old_claim_shift=(+0.22,+0.06) mpp=0.499
+F-SVS-03 L2 ds=16.000000 q1     level=(905,422) claim_l0=(14480.00,6752.00) best_offset_l0=(+0,+0) mae=0.09 old_claim_shift=(+2.86,+1.33) mpp=0.499
+F-SVS-03 L2 ds=16.000000 centre level=(1466,953) claim_l0=(23456.00,15248.00) best_offset_l0=(+0,+0) mae=0.13 old_claim_shift=(+4.64,+3.01) mpp=0.499
+F-SVS-03 L2 ds=16.000000 q3     level=(2182,1548) claim_l0=(34912.00,24768.00) best_offset_l0=(+0,+0) mae=0.38 old_claim_shift=(+6.90,+4.90) mpp=0.499
+F-SVS-03 L2 ds=16.000000 far    level=(2388,1981) claim_l0=(38208.00,31696.00) best_offset_l0=(+1,+2) mae=0.29 old_claim_shift=(+7.55,+6.27) mpp=0.499
+F-SVS-04 L1 ds=4.000229 origin level=(656,898) claim_l0=(2624.15,3592.21) best_offset_l0=(+0,+0) mae=4.41 old_claim_shift=(+0.10,+0.13) mpp=0.2498
+F-SVS-04 L1 ds=4.000229 q1     level=(936,1070) claim_l0=(3744.21,4280.24) best_offset_l0=(+0,+0) mae=6.84 old_claim_shift=(+0.14,+0.16) mpp=0.2498
+F-SVS-04 L1 ds=4.000229 centre level=(1920,2278) claim_l0=(7680.44,9112.52) best_offset_l0=(+3,-1) mae=3.12 old_claim_shift=(+0.28,+0.33) mpp=0.2498
+F-SVS-04 L1 ds=4.000229 q3     level=(2854,3246) claim_l0=(11416.65,12984.74) best_offset_l0=(-1,-1) mae=4.94 old_claim_shift=(+0.42,+0.47) mpp=0.2498
+F-SVS-04 L1 ds=4.000229 far    level=(3478,4308) claim_l0=(13912.80,17232.98) best_offset_l0=(-1,-1) mae=5.01 old_claim_shift=(+0.51,+0.63) mpp=0.2498
+F-SVS-04 L2 ds=8.000457 origin level=(316,437) claim_l0=(2528.14,3496.20) best_offset_l0=(+0,+0) mae=3.62 old_claim_shift=(+0.42,+0.58) mpp=0.2498
+F-SVS-04 L2 ds=8.000457 q1     level=(456,523) claim_l0=(3648.21,4184.24) best_offset_l0=(+0,+0) mae=7.85 old_claim_shift=(+0.61,+0.70) mpp=0.2498
+F-SVS-04 L2 ds=8.000457 centre level=(948,1127) claim_l0=(7584.43,9016.52) best_offset_l0=(-1,-1) mae=2.93 old_claim_shift=(+1.26,+1.50) mpp=0.2498
+F-SVS-04 L2 ds=8.000457 q3     level=(1415,1611) claim_l0=(11320.65,12888.74) best_offset_l0=(-1,-1) mae=4.84 old_claim_shift=(+1.89,+2.15) mpp=0.2498
+F-SVS-04 L2 ds=8.000457 far    level=(1727,2139) claim_l0=(13816.79,17112.98) best_offset_l0=(-1,-1) mae=4.03 old_claim_shift=(+2.30,+2.85) mpp=0.2498
+F-TIFF-01 L1 ds=2.000000 origin level=(4216,7433) claim_l0=(8432.00,14866.00) best_offset_l0=(+0,+0) mae=2.24 old_claim_shift=(+0.00,+0.00) mpp=None
+F-TIFF-01 L1 ds=2.000000 q1     level=(5758,6918) claim_l0=(11516.00,13836.00) best_offset_l0=(+0,+0) mae=4.46 old_claim_shift=(+0.00,+0.00) mpp=None
+F-TIFF-01 L1 ds=2.000000 centre level=(10255,10390) claim_l0=(20510.00,20780.00) best_offset_l0=(+0,+0) mae=4.42 old_claim_shift=(+0.00,+0.00) mpp=None
+F-TIFF-01 L1 ds=2.000000 q3     level=(17193,8590) claim_l0=(34386.00,17180.00) best_offset_l0=(+0,+0) mae=0.48 old_claim_shift=(+0.00,+0.00) mpp=None
+F-TIFF-01 L1 ds=2.000000 far    level=(17579,8590) claim_l0=(35158.00,17180.00) best_offset_l0=(+0,+0) mae=0.17 old_claim_shift=(+0.00,+0.00) mpp=None
+F-TIFF-01 L2 ds=4.000000 origin level=(2096,3704) claim_l0=(8384.00,14816.00) best_offset_l0=(+0,+0) mae=2.17 old_claim_shift=(+0.25,+0.45) mpp=None
+F-TIFF-01 L2 ds=4.000000 q1     level=(2867,3447) claim_l0=(11468.00,13788.00) best_offset_l0=(+0,+0) mae=6.38 old_claim_shift=(+0.35,+0.42) mpp=None
+F-TIFF-01 L2 ds=4.000000 centre level=(5115,5182) claim_l0=(20460.00,20728.00) best_offset_l0=(+0,+0) mae=4.24 old_claim_shift=(+0.62,+0.63) mpp=None
+F-TIFF-01 L2 ds=4.000000 q3     level=(8584,4282) claim_l0=(34336.00,17128.00) best_offset_l0=(+0,+0) mae=2.14 old_claim_shift=(+1.04,+0.52) mpp=None
+F-TIFF-01 L2 ds=4.000000 far    level=(8777,4282) claim_l0=(35108.00,17128.00) best_offset_l0=(+0,+0) mae=2.27 old_claim_shift=(+1.07,+0.52) mpp=None
+F-TIFF-01 L3 ds=8.000000 origin level=(1036,1840) claim_l0=(8288.00,14720.00) best_offset_l0=(+0,+0) mae=2.96 old_claim_shift=(+0.25,+0.45) mpp=None
+F-TIFF-01 L3 ds=8.000000 q1     level=(1421,1711) claim_l0=(11368.00,13688.00) best_offset_l0=(+0,+0) mae=5.01 old_claim_shift=(+0.35,+0.42) mpp=None
+F-TIFF-01 L3 ds=8.000000 centre level=(2545,2579) claim_l0=(20360.00,20632.00) best_offset_l0=(+0,+0) mae=4.07 old_claim_shift=(+0.62,+0.63) mpp=None
+F-TIFF-01 L3 ds=8.000000 q3     level=(4280,2129) claim_l0=(34240.00,17032.00) best_offset_l0=(+0,+0) mae=3.00 old_claim_shift=(+1.04,+0.52) mpp=None
+F-TIFF-01 L3 ds=8.000000 far    level=(4376,2129) claim_l0=(35008.00,17032.00) best_offset_l0=(+0,+0) mae=3.45 old_claim_shift=(+1.06,+0.52) mpp=None
+F-TIFF-01 L4 ds=16.000000 origin level=(506,908) claim_l0=(8096.00,14528.00) best_offset_l0=(+0,+0) mae=2.69 old_claim_shift=(+0.25,+0.44) mpp=None
+F-TIFF-01 L4 ds=16.000000 q1     level=(698,843) claim_l0=(11168.00,13488.00) best_offset_l0=(+0,+0) mae=3.52 old_claim_shift=(+0.34,+0.41) mpp=None
+F-TIFF-01 L4 ds=16.000000 centre level=(1260,1277) claim_l0=(20160.00,20432.00) best_offset_l0=(+0,+0) mae=3.80 old_claim_shift=(+0.61,+0.62) mpp=None
+F-TIFF-01 L4 ds=16.000000 q3     level=(2128,1052) claim_l0=(34048.00,16832.00) best_offset_l0=(+0,+0) mae=3.56 old_claim_shift=(+1.03,+0.51) mpp=None
+F-TIFF-01 L4 ds=16.000000 far    level=(2176,1052) claim_l0=(34816.00,16832.00) best_offset_l0=(+0,+0) mae=3.59 old_claim_shift=(+1.06,+0.51) mpp=None
+F-TIFF-01 L5 ds=32.011134 origin level=(240,441) claim_l0=(7682.67,14116.91) best_offset_l0=(-3,-5) mae=2.87 old_claim_shift=(+0.77,+1.41) mpp=None
+F-TIFF-01 L5 ds=32.011134 q1     level=(337,409) claim_l0=(10787.75,13092.55) best_offset_l0=(-4,-5) mae=3.72 old_claim_shift=(+1.07,+1.30) mpp=None
+F-TIFF-01 L5 ds=32.011134 centre level=(618,626) claim_l0=(19782.88,20038.97) best_offset_l0=(-7,-7) mae=3.48 old_claim_shift=(+1.97,+2.00) mpp=None
+F-TIFF-01 L5 ds=32.011134 q3     level=(1051,514) claim_l0=(33643.70,16453.72) best_offset_l0=(-12,-6) mae=3.79 old_claim_shift=(+3.35,+1.64) mpp=None
+F-TIFF-01 L5 ds=32.011134 far    level=(1075,514) claim_l0=(34411.97,16453.72) best_offset_l0=(-12,-6) mae=3.72 old_claim_shift=(+3.43,+1.64) mpp=None
+F-TIFF-01 L6 ds=64.035019 origin level=(108,208) claim_l0=(6915.78,13319.28) best_offset_l0=(-4,-8) mae=3.21 old_claim_shift=(+1.72,+3.31) mpp=None
+F-TIFF-01 L6 ds=64.035019 q1     level=(156,192) claim_l0=(9989.46,12294.72) best_offset_l0=(-6,-7) mae=3.70 old_claim_shift=(+2.48,+3.06) mpp=None
+F-TIFF-01 L6 ds=64.035019 centre level=(296,301) claim_l0=(18954.37,19274.54) best_offset_l0=(-11,-11) mae=3.40 old_claim_shift=(+4.71,+4.79) mpp=None
+F-TIFF-01 L6 ds=64.035019 q3     level=(513,245) claim_l0=(32849.96,15688.58) best_offset_l0=(-19,-9) mae=3.53 old_claim_shift=(+8.17,+3.90) mpp=None
+F-TIFF-01 L6 ds=64.035019 far    level=(525,245) claim_l0=(33618.39,15688.58) best_offset_l0=(-19,-9) mae=3.66 old_claim_shift=(+8.36,+3.90) mpp=None
+F-TIFF-01 L7 ds=128.070039 origin level=(52,102) claim_l0=(6659.64,13063.14) best_offset_l0=(-5,-8) mae=3.60 old_claim_shift=(+1.66,+3.25) mpp=None
+F-TIFF-01 L7 ds=128.070039 q1     level=(76,94) claim_l0=(9733.32,12038.58) best_offset_l0=(-4,-8) mae=4.03 old_claim_shift=(+2.42,+2.99) mpp=None
+F-TIFF-01 L7 ds=128.070039 centre level=(146,148) claim_l0=(18698.23,18954.37) best_offset_l0=(-11,-12) mae=3.82 old_claim_shift=(+4.65,+4.71) mpp=None
+F-TIFF-01 L7 ds=128.070039 q3     level=(254,120) claim_l0=(32529.79,15368.40) best_offset_l0=(-20,-9) mae=4.21 old_claim_shift=(+8.09,+3.82) mpp=None
+F-TIFF-01 L7 ds=128.070039 far    level=(260,120) claim_l0=(33298.21,15368.40) best_offset_l0=(-21,-8) mae=4.28 old_claim_shift=(+8.28,+3.82) mpp=None
+F-TIFF-01 L8 ds=256.983240 origin level=(27,52) claim_l0=(6938.55,13363.13) best_offset_l0=(-19,-63) mae=5.00 old_claim_shift=(+2.12,+4.09) mpp=None
+F-TIFF-01 L8 ds=256.983240 q1     level=(39,48) claim_l0=(10022.35,12335.20) best_offset_l0=(-47,-47) mae=5.52 old_claim_shift=(+3.07,+3.78) mpp=None
+F-TIFF-01 L8 ds=256.983240 centre level=(74,75) claim_l0=(19016.76,19273.74) best_offset_l0=(-80,-74) mae=4.44 old_claim_shift=(+5.82,+5.90) mpp=None
+F-TIFF-01 L8 ds=256.983240 q3     level=(128,61) claim_l0=(32893.85,15675.98) best_offset_l0=(-133,-70) mae=5.33 old_claim_shift=(+10.07,+4.80) mpp=None
+F-TIFF-01 L8 ds=256.983240 far    level=(131,61) claim_l0=(33664.80,15675.98) best_offset_l0=(-137,-71) mae=5.44 old_claim_shift=(+10.31,+4.80) mpp=None
+
+## 3. Synthetic decimated pyramids (positional colour code): measured true-minus-claim vs analytic x*(2^k - ds)
+ceil L1 1501x1026 ds=1.99903 native=1.99918 origin meas=(+0.02,+0.02) analytic=(+0.00,+0.00) maxabs=(0.0,0.0)
+ceil L1 1501x1026 ds=1.99903 native=1.99918 centre meas=(+0.73,+0.51) analytic=(+0.73,+0.50) maxabs=(48.7,768.5)
+ceil L1 1501x1026 ds=1.99903 native=1.99918 far    meas=(+1.45,+0.98) analytic=(+1.43,+0.97) maxabs=(2.5,488.0)
+ceil L2 751x513 ds=3.99601 native=3.99703 origin meas=(+0.06,+0.06) analytic=(+0.00,+0.00) maxabs=(0.1,0.1)
+ceil L2 751x513 ds=3.99601 native=3.99703 centre meas=(+1.58,+1.09) analytic=(+1.50,+1.02) maxabs=(5.5,15.0)
+ceil L2 751x513 ds=3.99601 native=3.99703 far    meas=(+2.93,+2.97) analytic=(+2.87,+1.92) maxabs=(3.0,255.1)
+ceil L3 376x257 ds=7.98054 native=7.98096 origin meas=(+0.30,+0.30) analytic=(+0.00,+0.00) maxabs=(0.6,0.6)
+ceil L3 376x257 ds=7.98054 native=7.98096 centre meas=(+3.71,+2.76) analytic=(+3.66,+2.49) maxabs=(16.7,265.9)
+ceil L3 376x257 ds=7.98054 native=7.98096 far    meas=(+6.71,+4.65) analytic=(+6.69,+4.38) maxabs=(20.8,259.0)
+floor L1 1500x1025 ds=2.00067 native=2.00082 origin meas=(-0.01,-0.01) analytic=(-0.00,-0.00) maxabs=(0.0,0.0)
+floor L1 1500x1025 ds=2.00067 native=2.00082 centre meas=(+0.49,-1.35) analytic=(-0.50,-0.34) maxabs=(49.5,766.7)
+floor L1 1500x1025 ds=2.00067 native=2.00082 far    meas=(-0.99,+0.32) analytic=(-0.98,-0.66) maxabs=(3.0,256.7)
+floor L2 750x512 ds=4.00133 native=4.00360 origin meas=(-0.02,-0.02) analytic=(-0.00,-0.00) maxabs=(0.0,0.0)
+floor L2 750x512 ds=4.00133 native=4.00360 centre meas=(-1.52,-0.36) analytic=(-0.50,-0.34) maxabs=(21.5,512.4)
+floor L2 750x512 ds=4.00133 native=4.00360 far    meas=(-0.97,-0.64) analytic=(-0.96,-0.64) maxabs=(2.0,257.7)
+floor L3 375x256 ds=8.00267 native=8.00719 origin meas=(-0.04,-0.04) analytic=(-0.00,-0.00) maxabs=(0.1,0.1)
+floor L3 375x256 ds=8.00267 native=8.00719 centre meas=(-0.57,-0.38) analytic=(-0.50,-0.34) maxabs=(9.5,258.4)
+floor L3 375x256 ds=8.00267 native=8.00719 far    meas=(-0.99,-0.61) analytic=(-0.91,-0.60) maxabs=(13.1,513.7)
+
+## 4. OpenSlide bilinear blend quantization (decoded position minus exact bilinear position, floor pyramid levels 1-3, wrap rows dropped)
+n 1092 min -0.924757753608219 max 2.0860216172827677 mean -0.00237622460398487
+hist [  0   0 146 294 543 108   0   0]

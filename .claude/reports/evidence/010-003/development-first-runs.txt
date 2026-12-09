@@ -1,0 +1,18 @@
+Unit 010-003 — development first runs (preserved; not suite runs)
+
+1. Static, first run after applying the drafted changes:
+   ruff: 4 errors (2 import-order fixes, 2 docstring lines > 100 chars in new test/support files);
+   mypy: 4 errors in new tests (untyped lambda in test_tiff_structure; `acquired_fraction` is
+   Optional; `read_document` needs a DomainError subclass). Fixed in the tests; no production code
+   involved.
+2. tests/integration/test_tiff_formats.py, first run: 1 failed, 134 passed (with conformance and
+   format files): `test_untested_variants_are_refused_explicitly[aperio-deflate]` — the expected
+   message "(tested for aperio" was passed to `pytest.raises(match=...)` unescaped (invalid regex).
+   Test defect; fixed with re.escape. Product refusal message was correct.
+3. tests/integration/test_research_project_formats.py, first run: 1 failed, 5 passed:
+   `test_format_is_not_part_of_the_scientific_configuration` compared the project file up to the
+   first "sha256:", but the generator also substitutes the digest token inside a header comment.
+   Test defect; fixed by mapping the 64-hex digest back to the token and comparing the whole file.
+   Both research projects (generic TIFF, Aperio SVS) had run init -> report successfully.
+
+Earlier probes (scratch, before implementation) are summarized in the report §3.

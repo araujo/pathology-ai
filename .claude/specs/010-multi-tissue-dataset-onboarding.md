@@ -4,8 +4,9 @@
 - G10-ARCHITECTURE: **APPROVED WITH CONDITIONS** (2026-12-06). D-1 … D-12 as recommended in report §12; D-13 … D-15 decided as recorded in §17.
 - Unit 010-001: **COMPLETE**. G10-DATASET: **APPROVED** (final, 2026-12-07); consolidated baseline `c053afe` published (§19).
 - Unit 010-002: **COMPLETE**. G10-PROJECT: **APPROVED WITH CONDITIONS** (2026-12-08); consolidated and published (§20; report `.claude/reports/010-002-implementation-report.md` §17).
-- Unit 010-003: authorized (TASK-010-003, 2026-12-08); implementation in progress; G10-FORMATS **PENDING**.
-- Units 010-004 … 010-006: not authorized.
+- Unit 010-003: G10-FORMATS **APPROVED WITH CONDITIONS** (TASK-010-004 §1); consolidated under C-F1 … C-F5 (2026-12-09, §22; report `.claude/reports/010-003-implementation-report.md` Part C) and published as a separate consolidation commit (baseline of Unit 010-004).
+- Unit 010-004: **authorized** by TASK-010-004 (`.claude/prompts/010-004-independent-instance-execution.md`) after the Unit 010-003 consolidation; G10-INSTANCE PENDING.
+- Units 010-005, 010-006 and SPEC-011: not authorized.
 **Priority:** P0 (the researcher release now precedes AGDX hardware certification)
 **Dependencies:** SPEC-003 (readers), SPEC-004 (preprocessing), SPEC-005/006 (embeddings), SPEC-007 (MIL), SPEC-008 (governance patterns; protocol unchanged), SPEC-009 Units 001–004 and 005-A (storage, identity, numerics, orchestration)
 **Decisions:** ADR-010A (canonical dataset contract and task binding), ADR-010B (independent researcher instances and project isolation)
@@ -210,8 +211,8 @@ Unit 010-001 is specified in `.claude/prompts/010-001-multi-tissue-foundation.md
 | G10-ARCHITECTURE | Spec, ADR-010A/B and the assessment reviewed; D-1 … D-15 decided | **APPROVED WITH CONDITIONS** (2026-12-06) | D-1 … D-12 as recommended (report §12), D-13 … D-15 (§17); C-D1 … C-D5 (§18, recorded 2026-12-07) |
 | G10-DATASET | 010-001 acceptance (task document §8) | **APPROVED** (final, 2026-12-07) | I-1 approved; I-2 approved with conditions; R-1 … R-4 accepted; C-D2, C-D3, C-D5 verified in Unit 010-001; C-D1, C-D4 recorded as requirements (report 010-001 §10); §19 |
 | G10-PROJECT | Two synthetic projects run validate → report end to end on CPU; isolation tests pass | **APPROVED WITH CONDITIONS** (2026-12-08) | C-D1, C-D4, C-D5 propagation met; TASK-010-002 A1 … A10 PASS; P-1 approved; P-2, P-3 approved with conditions, verified (report 010-002 §17); CPU-only until Unit 010-004 |
-| G10-FORMATS | Per format: conformance suite passes on an authorized real fixture; matrix updated | PENDING | |
-| G10-INSTANCE | Preflight refuses every detectable unsupported configuration (ADR-010B table); an instance never selects an ungranted GPU (fake inventories, no CUDA); two instances run concurrently without interference | PENDING | F-10-1; C-D1, C-D4 |
+| G10-FORMATS | Per format: conformance suite passes on an authorized real fixture; matrix updated | **APPROVED WITH CONDITIONS** (TASK-010-004 §1, 2026-12-09); C-F1 … C-F5 consolidated (§22). Real-fixture validated: Aperio JPEG single/multi-level, JPEG 2000 33005 and 33003 multi-level (F-SVS-01…04); generic TIFF JPEG/YCbCr except physical spacing (F-TIFF-01). No complete target dataset certified | `generic-tiff` stays `unverified` (never scientifically eligible) until a real file with valid spatial metadata passes; F-1…F-7 ratified; R-1 (smaller-axis downsample), R-2 (sub-pixel provenance), R-3 (0.05–20 µm/px generic-TIFF plausibility range: adapter policy, not a scanner or biological specification) ratified subject to C-F1, C-F2; matrices `.claude/architecture/010-format-compatibility.md` |
+| G10-INSTANCE | Preflight refuses every detectable unsupported configuration (ADR-010B table); an instance never selects an ungranted GPU (fake inventories, no CUDA); two instances run concurrently without interference; TASK-010-004 A1 … A20 | PENDING (Unit 010-004 authorized, TASK-010-004) | F-10-1, D-13, D-15; C-D1, C-D4 |
 | G10-RELEASE-CPU | DATASET, PROJECT, INSTANCE, and at least one non-CZI format SUPPORTED | PENDING | C-D1: separate from GPU release |
 | G10-RELEASE-GPU | RELEASE-CPU **and** F-B7 corrected **and** 005-B/005-C completed in the researcher deployment phase, with a scope covering the notebook environment (D-14) **and** G9-GPU-VALIDATION **and** a scientific-CUDA authorization (N-6) | PENDING; outside SPEC-010 | C-D1 |
 | G9-GPU-VALIDATION (SPEC-009) | Hardware validation | **PENDING** | Not changed by SPEC-010 |
@@ -308,4 +309,31 @@ The architecture reviewer issued these conditions with G10-ARCHITECTURE; they we
 **Consolidation.** The fifteen verification items and the P-2/P-3 conditions were checked against the code (report 010-002 §17). No production change was needed; three tests were added for refusals that were implemented but not yet asserted (checkpoint mismatch at `extract`; re-signed record, predictions and evaluation documents; replacement of a finalized report). One statement was corrected: fixture checkpoint bytes depend on the file name (the archive prefix written by `torch.save`), not on chance.
 
 **Unit 010-003** is authorized after the consolidated publication; its baseline is the consolidated Unit 010-002 revision. G10-FORMATS PENDING; G9-GPU-VALIDATION PENDING; C2 paused; Phase D unstarted.
+
+**Consolidated revision (recorded after publication).** Unit 010-002 was committed as `2b592ef2ad00ab5cd0df05736611b297e5b6e24b` ("SPEC-010: integrate independent researcher project execution") and published by fast-forward `c053afe..2b592ef` (no force, no history rewrite, no trailer). It is the Unit 010-003 baseline; its code is byte-identical to the validated consolidation snapshot (default 1418/97, extended 1467/48).
+
+
+## 21. Unit 010-003 decisions and real-fixture certification (TASK-010-003-B, 2026-12-08)
+
+**Decisions recorded.** G10-DATASET and G10-PROJECT: APPROVED. `2b592ef`: accepted. Unit 010-003 implementation: APPROVED WITH CONDITIONS; synthetic results accepted (default 1518/117, extended 1567/68). F-1 (Aperio encoding gate), F-2 (generic TIFF `unverified`), F-3 (format-agnostic refusal reporting), F-5 (synthetic fixtures, `tifffile` development-only): APPROVED. F-4 (TIFF structure parser), F-6 (JPEG colour consistency), F-7 (format versus variant): APPROVED WITH CONDITIONS. Long validation runs on macOS use `caffeinate -dims`; wall-clock assertions unchanged.
+
+**Real fixtures.** Four named OpenSlide test files acquired after verifying source, terms, size, publisher SHA-256 and disk space (F-SVS-02 … F-SVS-04, F-TIFF-01; `003-imaging-fixture-inventory.md`). Findings and corrections: per-level downsample overshooting level 0 on real pyramids (adapter now reports the smaller axis ratio); sub-pixel resampling at non-integer levels (recorded in provenance); generic TIFF placeholder resolution (reported as unknown); F-6 later-tile colour contradiction (checked per read tile). Outcome and evidence: report 010-003 §12–§19. G10-FORMATS: PENDING final review.
+
+## 22. TASK-010-004: Unit 010-003 consolidation and Unit 010-004 authorization (2026-12-09)
+
+Authority: `.claude/prompts/010-004-independent-instance-execution.md` (persisted verbatim). Decisions recorded:
+
+- Published baseline `2b592ef`. G10-ARCHITECTURE, G10-DATASET, G10-PROJECT: APPROVED. **G10-FORMATS: APPROVED WITH CONDITIONS.** G10-INSTANCE, G10-RELEASE-CPU, G10-RELEASE-GPU, G9-GPU-VALIDATION: PENDING.
+- Unit 010-003 evidence accepted (default 1536/157, extended 1589/104, extended + real 1645/48; C2 11/11; smoke listing unchanged; goldens unchanged; default identity 1; `tifffile` development-only). F-1 … F-7 ratified subject to C-F1 … C-F5.
+- Developer conditions accepted: (1) `generic-tiff` stays unverified until a real file with valid resolution metadata passes; (2) R-1, R-2, R-3 ratified subject to C-F1, C-F2; (3) no complete dataset (CAMELYON, PANDA, TCGA, CPTAC) is certified by Unit 010-003.
+
+Consolidation outcomes (report 010-003 Part C):
+
+| Condition | Outcome |
+|---|---|
+| C-F1 spatial consistency | Met. The single-downsample representation maps level pixels to level 0 with an error linear in the position, below one level pixel at the far edge, never accumulated across levels; distinct from OpenSlide's ≤ 0.5 level-0 px sub-pixel decoder translation. Measured on real and synthetic pyramids; mask, plan, read, provenance and stored coordinates agree exactly. No new coordinate contract needed |
+| C-F2 identity and cache | Met. Corrections reach the run identity through content (plan digest, patch-manifest digest); a store written under the 2b592ef geometry is never reused (regression test). `ADAPTER_VERSION` unchanged (shared with CZI; SurGen identities untouched). Limitation recorded: a project's own extraction index is reused as-is (010-002 semantics) |
+| C-F3 generic TIFF eligibility | Met. Detection, engineering extraction, real-fixture conformance and scientific eligibility separated; research projects refuse unverified formats and non-real-fixture variants at extract and train; engineering projects carry the reason in their status. 0.05–20 µm/px ratified as an adapter policy |
+| C-F4 JPEG colour | Risk existed for Aperio (explicit YCbCr declaration under Photometric RGB: silent max error 139). Per-read-tile check extended to Aperio JPEG levels; F-SVS-01 … 04 unaffected |
+| C-F5 documentation | Reports, matrices, ledger and roadmap reconciled; earlier synthetic-only results marked historical |
 

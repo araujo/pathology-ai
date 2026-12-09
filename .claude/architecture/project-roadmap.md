@@ -1,7 +1,7 @@
 # Project Roadmap — Direction After SPEC-009
 
 **Recorded:** 2026-11-29, at the request of the architecture reviewer (SPEC-009 Unit 001 review). **Updated:** 2026-12-03 (SPEC-009 Unit 004 review §5: researcher experience); 2026-12-06 (priority change: researcher release before AGDX certification; SPEC-010 proposed)
-**Status:** Direction. SPEC-010 is **accepted with conditions** (G10-ARCHITECTURE approved with conditions, 2026-12-06); Unit 010-001 is complete (G10-DATASET **approved**, 2026-12-07; `c053afe` published); Unit 010-002 (research project contract and `pathology-ai-project`) is complete (G10-PROJECT **approved with conditions**, 2026-12-08; consolidated and published); Unit 010-003 (format conformance) is authorized; Units 010-004 … 010-006 are not authorized. SPEC-011 is not specified.
+**Status:** Direction. SPEC-010 is **accepted with conditions** (G10-ARCHITECTURE approved with conditions, 2026-12-06); Unit 010-001 is complete (G10-DATASET **approved**, 2026-12-07; `c053afe` published); Unit 010-002 (research project contract and `pathology-ai-project`) is complete (G10-PROJECT **approved with conditions**, 2026-12-08; consolidated and published); Unit 010-003 (format conformance) is complete (G10-FORMATS **approved with conditions**; consolidated under C-F1 … C-F5 and published, 2026-12-09); Unit 010-004 (independent researcher execution) is authorized by TASK-010-004 (`.claude/prompts/010-004-independent-instance-execution.md`), G10-INSTANCE pending; Units 010-005, 010-006 are not authorized. SPEC-011 is not specified (interface inventory prepared in Unit 010-004: `011-researcher-interface-inventory.md`).
 
 ## Current position (2026-12-06)
 
@@ -9,7 +9,7 @@
 |---|---|
 | SPEC-008 (SurGen MSI) | The **historical experimental baseline**. Phase C2 is paused (2 of 5 pilot WSIs pinned); Phase D has not started. The technical smoke E2E run passed (report 008-smoke-e2e) |
 | SPEC-009 (multi-GPU execution) | Units 001–004 approved with conditions. Unit 005-A approved and published. Units **005-B and 005-C deferred** (AGDX inventory, deployment and hardware validation). **G9-GPU-VALIDATION: PENDING.** Multi-GPU execution is NO-GO; production CUDA remains prohibited (N-6) |
-| SPEC-010 (multi-tissue onboarding, generic training) | **Accepted with conditions**: `.claude/specs/010-multi-tissue-dataset-onboarding.md`, ADR-010A/B, report 010-readiness-assessment, TASK-010-001. G10-ARCHITECTURE approved with conditions (D-1 … D-15, C-D1 … C-D5). Unit 010-001 complete (G10-DATASET approved, 2026-12-07). Unit 010-002 complete (G10-PROJECT approved with conditions, 2026-12-08). Unit 010-003 authorized; G10-FORMATS pending |
+| SPEC-010 (multi-tissue onboarding, generic training) | **Accepted with conditions**: `.claude/specs/010-multi-tissue-dataset-onboarding.md`, ADR-010A/B, report 010-readiness-assessment, TASK-010-001. G10-ARCHITECTURE approved with conditions (D-1 … D-15, C-D1 … C-D5). Unit 010-001 complete (G10-DATASET approved, 2026-12-07). Unit 010-002 complete (G10-PROJECT approved with conditions, 2026-12-08). Unit 010-003 complete (G10-FORMATS approved with conditions; C-F1 … C-F5 consolidated and published, TASK-010-004). Unit 010-004 authorized (TASK-010-004); G10-INSTANCE pending |
 | SPEC-011 (researcher experience) | Direction only; consumes the SPEC-010 project CLI |
 | Default identity version | 1 |
 
@@ -74,7 +74,7 @@ The framework must support independent research projects **without source-code c
 
 - ~~What "AGDX" denotes~~: the computational environment researchers reach through notebooks with a terminal; facts about it remain UNVERIFIED until 005-B resumes.
 - Per-cohort sources, licences and permitted uses: still per dataset; `dataset/1` makes licence and access terms mandatory fields (ADR-010A). Each public dataset needs its own permission record before any download.
-- WSI formats: assessed in report 010 §7. The conformance matrix must be extended for generic pyramidal TIFF and multi-level / JPEG 2000 SVS (Unit 010-003).
+- WSI formats: Unit 010-003 (G10-FORMATS approved with conditions): Aperio JPEG single/multi-level and JPEG 2000 33005/33003 multi-level real-fixture validated and scientifically eligible; generic TIFF `unverified` (JPEG/YCbCr validated except spatial metadata), engineering extraction only (C-F3); no complete target dataset certified (`010-format-compatibility.md`).
 - Endpoints and label authorities per disease: per research project (task binding), not in the framework.
 - Compute: CPU-only scientific execution until G9-GPU-VALIDATION (report 010 §9).
 - Decisions D-1 … D-15 for G10-ARCHITECTURE: report 010 §12; review decisions in §13.

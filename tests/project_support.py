@@ -10,6 +10,11 @@ nothing is downloaded. Results are engineering evidence only.
 checkpoint beside it; the generated checkpoint digest replaces `@FIXTURE_SHA256@`.
 
     uv run python -m tests.project_support projects/research-examples/synthetic-binary /tmp/x
+
+`image_format` (SPEC-010 Unit 010-003) writes the same slides as SYNTHETIC 3-level pyramids at
+0.25 µm/px instead: `generic-tiff` (JPEG/YCbCr levels) or `aperio-svs` (Aperio layout, JPEG/RGB
+levels). Level 1 (0.5 µm/px) holds exactly the CZI slide's pixels, so the examples' pipeline
+(target 0.5 µm/px) sees the same content; JPEG adds small coding differences.
 """
 
 from __future__ import annotations
@@ -55,6 +60,22 @@ def slide_pixels(colour: tuple[int, int, int], seed: int) -> Any:
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
+# Format code -> (file extension, tests.tiff_support variant); zeiss-czi is written by write_czi.
+TIFF_FORMATS = {"generic-tiff": ("tif", "generic-jpeg-ycbcr"), "aperio-svs": ("svs", "aperio-jpeg")}
+
+
+def write_slide(path: Path, bgr: Any, image_format: str) -> None:
+    """One generated slide in `image_format`; `bgr` is the CZI (Bgr24) pixel array."""
+    if image_format == "zeiss-czi":
+        write_czi(path, [(0, 0, bgr)], spacing_um=0.5)
+        return
+    from tests.tiff_support import write_variant
+
+    rgb = np.ascontiguousarray(bgr[..., ::-1])
+    level0 = rgb.repeat(2, axis=0).repeat(2, axis=1)  # 0.25 µm/px; level 1 == rgb
+    write_variant(path, TIFF_FORMATS[image_format][1], level0, mpp=0.25)
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -78,8 +99,10 @@ def write_dataset(
     official: Mapping[str, str] | None = None,
     seed: int = 0,
     images: Path | None = None,
+    image_format: str = "zeiss-czi",
 ) -> Path:
-    """`dataset.yaml` + `slides.csv` (pinned) and one generated CZI per slide under `images`."""
+    """`dataset.yaml` + `slides.csv` (pinned) and one generated slide per slide under `images`
+    (CZI by default; see `TIFF_FORMATS`)."""
     directory.mkdir(parents=True, exist_ok=True)
     images = images or directory / "images"
     images.mkdir(parents=True, exist_ok=True)
@@ -90,16 +113,17 @@ def write_dataset(
         header.append("official_partition")
     lines = [",".join(header)]
     for i, s in enumerate(slides):
-        path = images / f"{s.slide_id}.czi"
+        ext = TIFF_FORMATS[image_format][0] if image_format != "zeiss-czi" else "czi"
+        path = images / f"{s.slide_id}.{ext}"
         if not path.exists():
             colour = COLOURS[s.raw] if s.raw else (180, 140, 200)
-            write_czi(path, [(0, 0, slide_pixels(colour, seed * 1000 + i))], spacing_um=0.5)
+            write_slide(path, slide_pixels(colour, seed * 1000 + i), image_format)
         row = {
             "slide_id": s.slide_id,
             "patient_id": s.patient_id,
             "root": "wsi",
-            "path": f"{s.slide_id}.czi",
-            "format": "zeiss-czi",
+            "path": path.name,
+            "format": image_format,
             "sha256": sha256(path),
             "tissue": s.tissue,
             f"label.{field}": s.raw,
@@ -157,7 +181,7 @@ def write_checkpoint(path: Path) -> str:
     return write_fixture_checkpoint(path)
 
 
-def materialize(example: Path, target: Path) -> Path:
+def materialize(example: Path, target: Path, *, image_format: str = "zeiss-czi") -> Path:
     """Copy an example project to `target` and generate its synthetic inputs."""
     target.mkdir(parents=True, exist_ok=True)
     doc = yaml.safe_load((example / "research-project.yaml").read_text(encoding="utf-8"))
@@ -172,6 +196,7 @@ def materialize(example: Path, target: Path) -> Path:
             official={"tr": "train", "te": "test"},
             seed=1,
             images=target / "wsi",
+            image_format=image_format,
         )
     else:
         write_dataset(
@@ -182,6 +207,7 @@ def materialize(example: Path, target: Path) -> Path:
             patient_identity="slide_is_patient",
             seed=2,
             images=target / "wsi",
+            image_format=image_format,
         )
     text = (example / "research-project.yaml").read_text(encoding="utf-8")
     (target / "research-project.yaml").write_text(text.replace(SHA_TOKEN, sha), "utf-8")

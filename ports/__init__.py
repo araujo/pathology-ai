@@ -147,11 +147,24 @@ class ImageSource:
 
 @dataclass(frozen=True, slots=True)
 class SourceProbe:
-    """A reader's verdict on a source's content (not its file extension)."""
+    """A reader's verdict on a source's content (not its file extension).
+
+    `recognised` with `format_code`: the reader claims the source. Not `recognised` but with a
+    `format_code`: the content is that format, in a variant the reader refuses; `detail` names
+    why (callers report it instead of a bare "not recognised")."""
 
     recognised: bool
     format_code: str | None
     detail: str
+
+
+# Evidence classes a reader names for an accepted content variant, in `SourceProbe.detail` as
+# "... variant <description>: <evidence>" (Unit 010-003, F-7). A reader that distinguishes no
+# variants omits the marker; the format's status then decides alone. Only the real-fixture class,
+# unqualified, is scientifically eligible (TASK-010-004 C-F3).
+VARIANT_MARKER = "variant "
+REAL_FIXTURE_EVIDENCE = "real-fixture validated"
+SYNTHETIC_EVIDENCE = "synthetic only"
 
 
 @runtime_checkable
@@ -830,6 +843,8 @@ __all__ = [
     "PipelineRegistry",
     "PredictionPayload",
     "PreprocessingStrategy",
+    "REAL_FIXTURE_EVIDENCE",
+    "SYNTHETIC_EVIDENCE",
     "ProvenanceStore",
     "ReaderCapabilities",
     "SourceFingerprinter",
@@ -838,6 +853,7 @@ __all__ = [
     "StageOperation",
     "TaskRegistry",
     "TissueDetector",
+    "VARIANT_MARKER",
     "VolumeProvider",
     "WSIObjectSource",
 ]

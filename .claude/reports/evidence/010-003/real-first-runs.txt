@@ -1,0 +1,40 @@
+Unit 010-003-B — first runs against the acquired real fixtures (preserved)
+
+Run R1: tests/contract/test_reader_conformance.py -k "f-svs or f-tiff" (real subjects f-svs-01,
+f-svs-multilevel, f-svs-jp2k, f-svs-jp2k-ycbcr, f-tiff-01), before any adapter change for real
+files: 19 failed, 26 passed. Every failure: RegionOutOfBoundsError for regions INSIDE their level,
+e.g. "region maps to Level0Rect(x=0.0, y=0.0, width=45988.57, height=32922.18) ... outside
+level-0 bounds 46000x32914" (tissue detection reading the whole mask level of CMU-1.svs), and the
+last 64x64 of the last level. Cause: OpenSlide reports one downsample per level, the mean of the
+two axis ratios (CMU-1 level 2: 46000/2875 = 16.0, 32914/2057 = 16.00097, reported 16.0005); the
+domain's isotropic level model multiplies by it and the far edge overshoots level 0 by a few
+pixels. Product defect (would block every real multi-level slide with unequal axis ratios);
+synthetic pyramids have exact ratios and could not show it. Fixed in the adapter (report the
+smaller axis ratio; locate OpenSlide reads with OpenSlide's downsample).
+
+Run R2 (after the fix): conformance + test_tiff_formats + test_real_wsi_fixtures: 2 failed, 147
+passed, 18 skipped. test_real_svs_fixture_conformance[multi-level-svs] and [jpeg2000-svs]: the
+prepared test computed the raw-OpenSlide reference location with the domain downsample; after the
+fix the adapter (correctly) uses OpenSlide's native downsample, so the reference read a region a
+fraction of a pixel away. Test assumption; corrected to use OpenSlide's own level_downsamples.
+The byte-identical requirement is unchanged.
+
+Other real-fixture observations (not failures):
+- Generic-TIFF/CMU-1.tiff: XResolution 10 px/cm (ResolutionUnit cm) -> OpenSlide 1000 µm/px for a
+  0.499 µm/px scan. Converter placeholder; the adapter now reports the spacing as unknown and
+  records the ignored value (plausible range 0.05-20 µm/px), never a default.
+- Reduced levels with non-integer OpenSlide downsample: OpenSlide applies a sub-pixel bilinear
+  translation; a bilinear model of the independently (Pillow) decoded tiles reproduces OpenSlide's
+  output (CMU-1 level 1: max 1.6 vs 17 unshifted; generic level 2: max 1.7 vs 17). Provenance now
+  records it (DECODE_SUBPIXEL). Integer levels and level 0: bit-identical to Pillow.
+- JP2K-33003-1.svs: an initial independent reference converting YCbCr->RGB disagreed by ~50
+  grey levels; cause was the reference: the codestream's chroma is 2:1 subsampled, so OpenJPEG via
+  Pillow already returns RGB (sYCC). Pillow vs OpenSlide then agree (mean 0.39).
+- F-6 synthetic probe before the per-tile check: a later tile contradicting Photometric was read
+  with max error 200 and no error; after: refused, consistent tiles unchanged (max error 1).
+
+Run R3: new tests/integration/test_real_format_conformance.py, first run: 7 failed, 15 passed,
+2 errors. Test defects only: tifffile.TiffFile opened without closing (ResourceWarning is an error
+under filterwarnings=error; also in tests/tiff_support.reference_tile), and a sanity threshold
+("a tissue tile was compared": content std > 20) that JP2K-33003-1 level 2 did not reach (18.5;
+lowered to 10). No acceptance bound changed. Run R4: 67 passed (with test_tiff_formats).

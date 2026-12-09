@@ -39,7 +39,6 @@ from ports import (
     ImageSource,
     OpenedImage,
     SourceFingerprinter,
-    SourceProbe,
 )
 
 
@@ -63,11 +62,8 @@ class ImageBackendRegistry:
         if not source.path.is_file():
             raise NotFoundError(f"image source for {source.image_id} is not a readable file")
         candidates = (self.get(backend),) if backend is not None else self.backends()
-        recognised: list[tuple[ImageBackend, SourceProbe]] = []
-        for b in candidates:
-            probe = b.probe(source.path)
-            if probe.recognised:
-                recognised.append((b, probe))
+        probes = [(b, b.probe(source.path)) for b in candidates]
+        recognised = [(b, p) for b, p in probes if p.recognised]
         usable = [(b, p) for b, p in recognised if b.available()]
         if len(usable) == 1:
             return usable[0][0]
@@ -80,6 +76,11 @@ class ImageBackendRegistry:
             details = "; ".join(f"{b.name}: {p.detail}" for b, p in recognised)
             raise ReaderBackendUnavailableError(
                 f"{source.image_id} is recognised but no backend is installed ({details})"
+            )
+        refused = [f"{b.name}: {p.detail}" for b, p in probes if p.format_code]
+        if refused:
+            raise UnsupportedImageFormatError(
+                f"{source.image_id} is in a refused variant ({'; '.join(refused)})"
             )
         tried = ", ".join(b.name for b in candidates) or "none registered"
         raise UnsupportedImageFormatError(

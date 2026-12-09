@@ -11,6 +11,15 @@ Every subject runs the same checks through the same port and pipeline. Outcomes:
 Subjects: `gen-czi` (a CZI written with pylibCZIrw at test time: lossless synthetic content,
 negative native origin, one missing tile), `f-czi-01`, `f-svs-01` (opt-in real fixtures) and
 `array-rgba` (in-memory reference implementation of the port; not a file format).
+
+SPEC-010 Unit 010-003 adds SYNTHETIC two-level pyramids of the same content written at test time
+(`tests/tiff_support.py`; the missing tile is a sparse tile with byte count 0): `gen-tiff`
+(generic TIFF, Adobe deflate), `gen-tiff-jpeg` (generic TIFF, JPEG/YCbCr), `gen-svs` (Aperio
+layout, JPEG/RGB) and `gen-svs-jp2k` (Aperio layout, JPEG 2000 RGB, 33005); and the opt-in real
+fixtures `f-svs-multilevel` (F-SVS-02), `f-svs-jp2k` (F-SVS-03, 33005), `f-svs-jp2k-ycbcr`
+(F-SVS-04, 33003) and `f-tiff-01` (generic TIFF). Whole-slide real fixtures run the pipeline at a
+coarse stored level (`REAL_OVERRIDES`) so the 512-patch cap is not exceeded; F-TIFF-01 reports no
+usable spacing (its resolution tags are a placeholder) and is planned in pixels at a level.
 """
 
 from __future__ import annotations
@@ -35,6 +44,7 @@ from domain.hashing import digest
 from domain.image import ChannelOrder
 from domain.kinds import IMAGE_PYRAMIDAL_2D
 from domain.patching import PatchPlan
+from domain.pipeline import ConfigValue
 from domain.provenance import ArtifactIdentity
 from domain.reading import NoDataSemantics, PixelRegion, ReadLimits, RegionReadRequest
 from domain.tissue import TissueMask
@@ -48,6 +58,18 @@ from tests.imaging_support import (
     SVS_FIXTURE_ENV,
     SVS_FIXTURE_SHA256,
     SVS_FIXTURE_SIZE,
+    SVS_JP2K_FIXTURE_ENV,
+    SVS_JP2K_FIXTURE_SHA256,
+    SVS_JP2K_FIXTURE_SIZE,
+    SVS_JP2K_YCBCR_FIXTURE_ENV,
+    SVS_JP2K_YCBCR_FIXTURE_SHA256,
+    SVS_JP2K_YCBCR_FIXTURE_SIZE,
+    SVS_MULTILEVEL_FIXTURE_ENV,
+    SVS_MULTILEVEL_FIXTURE_SHA256,
+    SVS_MULTILEVEL_FIXTURE_SIZE,
+    TIFF_FIXTURE_ENV,
+    TIFF_FIXTURE_SHA256,
+    TIFF_FIXTURE_SIZE,
     czi_module,
     fixture_path,
     open_fd_count,
@@ -58,7 +80,50 @@ from tests.preprocessing_support import GLASS, PIPELINE, STAIN, ArrayImage, Arra
 
 pytestmark = pytest.mark.filterwarnings("error")
 
-SUBJECTS = ("gen-czi", "f-czi-01", "f-svs-01", "array-rgba")
+SUBJECTS = (
+    "gen-czi",
+    "f-czi-01",
+    "f-svs-01",
+    "array-rgba",
+    "gen-tiff",
+    "gen-tiff-jpeg",
+    "gen-svs",
+    "gen-svs-jp2k",
+    "f-svs-multilevel",
+    "f-svs-jp2k",
+    "f-svs-jp2k-ycbcr",
+    "f-tiff-01",
+)
+# Synthetic TIFF subject -> tests.tiff_support variant written with the generated content.
+GEN_TIFF = {
+    "gen-tiff": "generic-deflate",
+    "gen-tiff-jpeg": "generic-jpeg-ycbcr",
+    "gen-svs": "aperio-jpeg",
+    "gen-svs-jp2k": "aperio-j2k-rgb",
+}
+REAL_SVS = {
+    "f-svs-01": (SVS_FIXTURE_ENV, SVS_FIXTURE_SIZE, SVS_FIXTURE_SHA256),
+    "f-svs-multilevel": (
+        SVS_MULTILEVEL_FIXTURE_ENV,
+        SVS_MULTILEVEL_FIXTURE_SIZE,
+        SVS_MULTILEVEL_FIXTURE_SHA256,
+    ),
+    "f-svs-jp2k": (SVS_JP2K_FIXTURE_ENV, SVS_JP2K_FIXTURE_SIZE, SVS_JP2K_FIXTURE_SHA256),
+    "f-svs-jp2k-ycbcr": (
+        SVS_JP2K_YCBCR_FIXTURE_ENV,
+        SVS_JP2K_YCBCR_FIXTURE_SIZE,
+        SVS_JP2K_YCBCR_FIXTURE_SHA256,
+    ),
+    "f-tiff-01": (TIFF_FIXTURE_ENV, TIFF_FIXTURE_SIZE, TIFF_FIXTURE_SHA256),
+}
+# Bounded pipeline runs on whole-slide fixtures: a coarse stored level (about 8 µm/px for CMU-1,
+# 2 µm/px for JP2K-33003-1; level 4 in pixels for F-TIFF-01, which has no usable spacing).
+REAL_OVERRIDES: dict[str, tuple[tuple[str, str, ConfigValue], ...]] = {
+    "f-svs-multilevel": (("plan", "target_spacing_um", 8.0),),
+    "f-svs-jp2k": (("plan", "target_spacing_um", 8.0),),
+    "f-svs-jp2k-ycbcr": (("plan", "target_spacing_um", 2.0),),
+    "f-tiff-01": (("plan", "level", 4), ("plan", "target_spacing_um", 0.0)),
+}
 TILE = 256
 ORIGIN = (-300, 200)  # native origin of the generated CZI (negative x on purpose)
 # 4 x 3 tiles of 256 px; (col, row) -> "stain" | "glass"; tile (3, 2) is missing (unacquired).
@@ -97,12 +162,22 @@ def write_generated_czi(path: Path) -> Path:
     return write_czi(path, tiles, spacing_um=0.5)
 
 
+def write_generated_tiff(path: Path, variant: str, levels: int = 2) -> Path:
+    """The generated content as a SYNTHETIC tiled pyramid (0.5 µm/px at level 0); the missing
+    tile is stored sparse (byte count 0)."""
+    from tests.tiff_support import write_variant
+
+    rgb, _ = generated_content()
+    return write_variant(path, variant, rgb, levels=levels, mpp=0.5, missing=frozenset({MISSING}))
+
+
 @dataclass
 class Subject:
     name: str
     path: Path | None
     platform: Platform
     tmp: Path
+    overrides: tuple[tuple[str, str, ConfigValue], ...] = ()
 
     @contextmanager
     def open(self) -> Iterator[OpenedImage]:
@@ -127,8 +202,10 @@ class Subject:
                 yield opened
 
     def run(
-        self, image: OpenedImage, overrides: tuple[tuple[str, str, object], ...] = ()
+        self, image: OpenedImage, overrides: tuple[tuple[str, str, object], ...] | None = None
     ) -> ExecutionOutcome:
+        """With `overrides` None, the subject's own bounded overrides apply."""
+        overrides = self.overrides if overrides is None else overrides
         return self.platform.runner.run(
             ExecutionRequest(
                 pipeline=self.platform.pipelines.get(PIPELINE),
@@ -158,14 +235,15 @@ def subject(request: pytest.FixtureRequest, tmp_path: Path) -> Subject:
             platform,
             tmp_path,
         )
-    if name == "f-svs-01":
+    if name in REAL_SVS:
         pytest.importorskip("openslide", reason="optional extra pathology-ai[openslide]")
-        return Subject(
-            name,
-            fixture_path(SVS_FIXTURE_ENV, SVS_FIXTURE_SIZE, SVS_FIXTURE_SHA256),
-            platform,
-            tmp_path,
-        )
+        path = fixture_path(*REAL_SVS[name])
+        return Subject(name, path, platform, tmp_path, REAL_OVERRIDES.get(name, ()))
+    if name in GEN_TIFF:
+        pytest.importorskip("openslide", reason="optional extra pathology-ai[openslide]")
+        pytest.importorskip("PIL", reason="installed with the openslide extra")
+        path = write_generated_tiff(tmp_path / "generated.bin", GEN_TIFF[name])
+        return Subject(name, path, platform, tmp_path)
     return Subject(name, None, platform, tmp_path)
 
 
@@ -185,8 +263,8 @@ def test_content_based_resolution(subject: Subject) -> None:
     renamed = subject.tmp / "renamed.unknown-extension"  # a link in tmp: fixtures stay untouched
     renamed.symlink_to(subject.path)
     backend = subject.platform.imaging.backends.resolve(source(renamed))
-    expected = {"gen-czi": "czi-pylibczirw", "f-czi-01": "czi-pylibczirw", "f-svs-01": "openslide"}
-    assert backend.name == expected[subject.name]
+    expected = "czi-pylibczirw" if "czi" in subject.name else "openslide"
+    assert backend.name == expected
 
 
 def test_metadata_consistency(subject: Subject) -> None:
@@ -262,7 +340,7 @@ def test_physical_spacing_semantics(subject: Subject) -> None:
         spacing = d.geometry.pixel_spacing
         if spacing is None:
             with pytest.raises(PreprocessingCapabilityError):
-                subject.run(image)
+                subject.run(image, ())  # the default target spacing, without overrides
             return
         plan = _outputs(subject.run(image))[1]
     ds = plan.resolved.downsample
@@ -285,7 +363,9 @@ def test_handle_cleanup(subject: Subject) -> None:
         pytest.skip("UNSUPPORTED: in-memory reference image holds no file handle")
     baseline = open_fd_count()
     subject.platform.preprocessing_runs.run(
-        source(subject.path, subject.name), subject.platform.pipelines.get(PIPELINE)
+        source(subject.path, subject.name),
+        subject.platform.pipelines.get(PIPELINE),
+        overrides=subject.overrides,
     )
     assert open_fd_count() == baseline
 
@@ -332,3 +412,29 @@ def test_same_content_is_equivalent_across_backends(tmp_path: Path) -> None:
     )
     assert am.patches[0].validity_semantics is not bm.patches[0].validity_semantics
     assert am.schema_version == bm.schema_version and am.plan_spec == bm.plan_spec
+
+
+def test_lossless_generic_tiff_is_equivalent_to_the_in_memory_reference(tmp_path: Path) -> None:
+    """SPEC-010 Unit 010-003: the same generated content as a single-level, lossless generic
+    TIFF (missing tile stored sparse) through OpenSlide, and through the in-memory RGBA reader:
+    both report transparency validity, so masks, decisions and RGBA pixels agree exactly."""
+    pytest.importorskip("openslide", reason="optional extra pathology-ai[openslide]")
+    platform = build_platform(REPO_ROOT, clock=FixedClock())
+    path = write_generated_tiff(tmp_path / "g.tif", "generic-deflate", levels=1)
+    gen = Subject("gen-tiff", path, platform, tmp_path)
+    twin = Subject("array-rgba", None, platform, tmp_path)
+    with gen.open() as a_img, twin.open() as b_img:
+        assert a_img.describe().asset.image_format.code == "generic-tiff"
+        a_mask, a_plan, a_payload = _outputs(gen.run(a_img))
+        b_mask, b_plan, b_payload = _outputs(twin.run(b_img))
+    assert np.array_equal(np.asarray(a_mask.tissue), np.asarray(b_mask.tissue))
+    assert np.array_equal(np.asarray(a_mask.acquired), np.asarray(b_mask.acquired))
+    assert a_mask.mask_digest == b_mask.mask_digest
+    assert [(d.candidate, d.status, d.reasons) for d in a_plan.decisions] == [
+        (d.candidate, d.status, d.reasons) for d in b_plan.decisions
+    ]
+    assert a_plan.counts() == b_plan.counts() and a_plan.counts()["selected"] == 4
+    a_px = [np.asarray(r.pixels) for _, r in a_payload.artifacts if isinstance(r, PixelRegion)]
+    b_px = [np.asarray(r.pixels) for _, r in b_payload.artifacts if isinstance(r, PixelRegion)]
+    assert len(a_px) == len(b_px) == 4
+    assert all(np.array_equal(x, y) for x, y in zip(a_px, b_px, strict=True))

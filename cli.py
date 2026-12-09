@@ -1068,6 +1068,9 @@ def _dataset_command(args: argparse.Namespace) -> dict[str, object]:
                 "detected_formats": dict(
                     sorted(Counter(c.detected_format or "<none>" for c in checks).items())
                 ),
+                # Evidence per content variant (e.g. "real-fixture validated (F-SVS-02)" or
+                # "synthetic only"): a supported format code does not certify every variant.
+                "variants": dict(sorted(Counter(c.variant or "<none>" for c in checks).items())),
             }
         if args.out is not None:
             summary["written"] = str(write_dataset_manifest(args.out, dataset))

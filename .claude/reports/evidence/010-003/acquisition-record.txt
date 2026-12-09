@@ -1,0 +1,9 @@
+Acquisition record — 2026-12-08 (TASK-010-003-B §4, owner authorization of 4 named OpenSlide test files)
+Purpose: engineering reader-conformance fixtures for pathology-ai SPEC-010 Unit 010-003 (no clinical use).
+Official source: https://openslide.cs.cmu.edu/download/openslide-testdata/ (HTTP 200, 2026-12-08)
+Publisher metadata: index.json fetched 2026-12-08 (identical to the 2026-10-16 copy), per-file licence from the directory listings.
+Disk: 39 GiB free before download; ~552 MB requested.
+- Aperio/CMU-1.svs: CC0-1.0 (listing: CC0, link to CC0 1.0 deed); size 177552579; publisher sha256 00a3d544...eb30
+- Aperio/CMU-1-JP2K-33005.svs: CC0-1.0; size 132565343; publisher sha256 9a1923cd...3420
+- Aperio/JP2K-33003-1.svs: index.json "distributable"; listing: "Free to use and distribute, with or without modification" (no standard licence id, no credit stated); size 63847265; publisher sha256 6205ccf7...e6fd
+- Generic-TIFF/CMU-1.tiff: CC0-1.0; size 204117846; publisher sha256 73a7e89b...3bcd

@@ -41,7 +41,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from application.dataset_service import EXTRACTABLE, DatasetService, FormatStatus
+from application.dataset_service import (
+    EXTRACTABLE,
+    SCIENTIFIC,
+    DatasetService,
+    FormatStatus,
+    variant_ineligibility,
+)
 from application.embedding_service import EmbeddingService
 from application.imaging_service import ImageBackendRegistry, ImagingService
 from application.mil_dataset import MILDatasetService
@@ -73,6 +79,7 @@ from domain.research_project import (
     ExperimentRecord,
     ExtractedSlide,
     ExtractionIndex,
+    IntendedUse,
     MILSpec,
     OperationalConfig,
     PartitionEvaluation,
@@ -336,7 +343,42 @@ class ResearchProjectService:
     def _status(
         self, p: Prepared, encoder_synthetic: bool
     ) -> tuple[ExecutionStatus, tuple[str, ...]]:
-        return execution_status(p.sources.identity.intended_use, encoder_synthetic)
+        return execution_status(
+            p.sources.identity.intended_use, encoder_synthetic, self._format_notes(p)
+        )
+
+    def _format_notes(self, p: Prepared) -> tuple[str, ...]:
+        """Declared formats of eligible slides that the scientific path does not accept
+        (C-F3): their outputs are engineering evidence, whatever the project declares."""
+        svc = DatasetService(self._formats)
+        counts = Counter(p.dataset.slide(r.slide_id).format for r in p.bound.eligible())
+        return tuple(
+            f"{n} slide(s) in format {code}, which is {status.support.value}: engineering "
+            "extraction only, not scientifically eligible"
+            for code, n in sorted(counts.items())
+            if (status := svc.format_status(code)).support not in SCIENTIFIC
+        )
+
+    def _require_scientific_inputs(self, p: Prepared) -> None:
+        """A research project refuses (C-F3, A17) unverified formats and every file whose
+        content variant lacks real-fixture evidence; the files are probed, never decoded. An
+        engineering project is not gated here: its status already says engineering."""
+        if p.sources.identity.intended_use is not IntendedUse.RESEARCH:
+            return
+        notes = list(self._format_notes(p))
+        if not notes:
+            eligible = {r.slide_id for r in p.bound.eligible()}
+            svc = DatasetService(self._formats, self._backends, self._hasher)
+            checks = svc.check_files(p.dataset, p.sources.roots)
+            notes = [n for c in checks if c.slide_id in eligible
+                     if (n := variant_ineligibility(c)) is not None]  # fmt: skip
+        if notes:
+            raise ProjectContractError(
+                "the scientific research path refuses inputs without real-fixture evidence ("
+                + "; ".join(notes[:10])
+                + "); declare project.intended_use: engineering to extract them as "
+                "engineering evidence"
+            )
 
     def _summary(self, p: Prepared) -> dict[str, object]:
         b = p.bound
@@ -438,12 +480,18 @@ class ResearchProjectService:
         p = self._prepare(path)
         require_owned(p.layout, p.sources.identity)
         blockers = self._blockers(p, verify_checkpoint=verify_checksums)
-        files = None
+        files = variants = None
         if check_files or verify_checksums:
             svc = DatasetService(self._formats, self._backends, self._hasher)
             checks = svc.check_files(p.dataset, p.sources.roots, verify_checksums=verify_checksums)
             files = dict(sorted(Counter(c.checksum for c in checks).items()))
-        return {**self._summary(p), "extraction_blockers": blockers, "file_checks": files}
+            variants = dict(sorted(Counter(c.variant or "<none>" for c in checks).items()))
+        return {
+            **self._summary(p),
+            "extraction_blockers": blockers,
+            "file_checks": files,
+            "file_variants": variants,
+        }
 
     def _blockers(self, p: Prepared, *, verify_checkpoint: bool) -> list[str]:
         """Why extraction would refuse (ADR-010A D7: a slide without a recorded checksum may be
@@ -569,6 +617,7 @@ class ResearchProjectService:
 
     def extract(self, path: Path) -> dict[str, object]:
         with self._command(path, "extract") as (p, attempt):
+            self._require_scientific_inputs(p)
             dataset_doc, bound_doc = _documents(p.layout, p)
             write_once(dataset_doc, p.dataset)
             write_once(bound_doc, p.bound)
@@ -762,6 +811,8 @@ class ResearchProjectService:
 
     def train(self, path: Path) -> dict[str, object]:
         with self._command(path, "train") as (p, _):
+            # Re-checked: an extraction index may come from an engineering run of this project.
+            self._require_scientific_inputs(p)
             ctx = self._experiment_inputs(p, write=True)
             assert ctx is not None
             mil = self._mil([p.layout.stores, *self._caches(p)], p.layout.checkpoints)

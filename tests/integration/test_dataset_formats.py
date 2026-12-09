@@ -74,11 +74,12 @@ def test_declared_format_must_match_the_content(tmp_path: Path) -> None:
 
 def test_unrecognised_content_reports_the_declared_format_status(tmp_path: Path) -> None:
     (tmp_path / "wsi").mkdir()
-    (tmp_path / "wsi" / "slide.tif").write_bytes(b"II*\x00not really a pyramid")
-    d = dataset(tmp_path, [("slide.tif", "generic-tiff", None)])
-    with pytest.raises(DatasetFormatError, match="generic-tiff is unsupported"):
+    (tmp_path / "wsi" / "slide.ndpi").write_bytes(b"II*\x00not really a pyramid")
+    # generic-tiff was the example until SPEC-010 Unit 010-003 made it UNVERIFIED (extractable).
+    d = dataset(tmp_path, [("slide.ndpi", "hamamatsu-ndpi", None)])
+    with pytest.raises(DatasetFormatError, match="hamamatsu-ndpi is unsupported"):
         service().check_files(d, {"wsi": tmp_path / "wsi"})
-    assert format_status("generic-tiff").support is FormatSupport.UNSUPPORTED
+    assert format_status("hamamatsu-ndpi").support is FormatSupport.UNSUPPORTED
     assert format_status("dicom-wsi").support is FormatSupport.OUT_OF_SCOPE
 
 

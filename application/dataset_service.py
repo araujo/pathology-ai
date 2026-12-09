@@ -26,6 +26,7 @@ from domain.dataset_contract import DatasetManifest, DatasetSlide
 from domain.errors import DatasetContractError, DatasetFormatError
 from domain.mil import LabelStatus
 from domain.task_binding import BoundDataset, SplitRequest, TaskBinding, bind
+from ports import REAL_FIXTURE_EVIDENCE, SYNTHETIC_EVIDENCE, VARIANT_MARKER
 
 
 class FormatSupport(StrEnum):
@@ -42,6 +43,9 @@ class FormatStatus:
 
 
 EXTRACTABLE = (FormatSupport.SUPPORTED, FormatSupport.UNVERIFIED)
+# The scientific research path (TASK-010-004 C-F3) accepts supported formats only; `unverified`
+# formats remain extractable for engineering projects, whose outputs are labelled engineering.
+SCIENTIFIC = (FormatSupport.SUPPORTED,)
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,21 @@ class FileCheck:
     reader_available: bool | None
     checksum: str  # "verified", "mismatch", "not_recorded" or "not_checked"
     problems: tuple[str, ...]
+    variant: str | None = None  # the recognising reader's description of the content variant
+
+
+def variant_ineligibility(check: FileCheck) -> str | None:
+    """Why a checked file's content variant cannot enter the scientific path, or None. A reader
+    that names no variant (one tested variant per format) leaves the decision to the format
+    status; a named variant must carry the real-fixture evidence class, unqualified."""
+    detail = check.variant
+    if check.detected_format is None or detail is None or VARIANT_MARKER not in detail:
+        return None
+    described = detail.split(VARIANT_MARKER, 1)[1]
+    evidence = described.split(": ", 1)[1] if ": " in described else ""
+    if evidence.startswith(REAL_FIXTURE_EVIDENCE) and SYNTHETIC_EVIDENCE not in evidence:
+        return None
+    return f"{check.slide_id}: {check.detected_format} {VARIANT_MARKER}{described}"
 
 
 class DatasetService:
@@ -162,14 +181,16 @@ class DatasetService:
         if not path.is_file():
             return FileCheck(s.slide_id, False, None, None, "not_checked", ("file not found",))
         problems: list[str] = []
-        recognised = [
-            (b, probe) for b in self._backends.backends() if (probe := b.probe(path)).recognised
-        ]
+        probes = [(b, b.probe(path)) for b in self._backends.backends()]
+        recognised = [(b, probe) for b, probe in probes if probe.recognised]
+        refused = [f"{b.name}: {p.detail}" for b, p in probes if not p.recognised and p.format_code]
         codes = sorted({p.format_code for _, p in recognised if p.format_code})
         status = self.format_status(s.format)
         detected = codes[0] if len(codes) == 1 else None
         available: bool | None = None
-        if not codes:
+        if not codes and refused:
+            problems.append(f"the content is in a refused variant ({'; '.join(refused)})")
+        elif not codes:
             problems.append(
                 f"no reader recognises the content; declared {s.format} is "
                 f"{status.support.value} ({status.note})"
@@ -192,7 +213,9 @@ class DatasetService:
             else:
                 checksum = "mismatch"
                 problems.append("SHA-256 differs from the manifest")
-        return FileCheck(s.slide_id, True, detected, available, checksum, tuple(problems))
+        details = [p.detail for _, p in recognised if p.format_code == detected]
+        variant = details[0] if detected is not None and len(details) == 1 else None
+        return FileCheck(s.slide_id, True, detected, available, checksum, tuple(problems), variant)
 
     # ------------------------------------------------------------------ binding and generators
 

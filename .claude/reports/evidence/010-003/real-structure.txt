@@ -1,0 +1,76 @@
+
+=== CMU-1-Small-Region.svs
+detect_format: aperio
+probe: SourceProbe(recognised=True, format_code='aperio-svs', detail="OpenSlide vendor 'aperio'; level encoding JPEG/RGB")
+  dir 0: 2220x2967 tiled=True tile=240x240 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=None desc='Aperio Image Library v11.2.1 \r\n46000x32914 [42673,5576 2220x2967] (240'
+  dir 1: 574x768 tiled=False tile=0x0 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \n2220x2967 -> 574x768 - ;Aperio Image Lib'
+  dir 2: 387x463 tiled=False tile=0x0 LZW/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \nlabel 387x463'
+  dir 3: 1280x431 tiled=False tile=0x0 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=9 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \nmacro 1280x431'
+  tifffile pages: [(2220, 2967, True, 'JPEG', 'RGB'), (574, 768, False, 'JPEG', 'RGB'), (387, 463, False, 'LZW', 'RGB'), (1280, 431, False, 'JPEG', 'RGB')]
+  tifffile res tags: None None
+  openslide levels: 1 [(2220, 2967)] [1.0]
+  mpp: 0.499 0.499 objective: 20 aperio.MPP: 0.4990
+  check_structure: OK ['JPEG/RGB']
+
+=== CMU-1.svs
+detect_format: aperio
+probe: SourceProbe(recognised=True, format_code='aperio-svs', detail="OpenSlide vendor 'aperio'; level encoding JPEG/RGB")
+  dir 0: 46000x32914 tiled=True tile=256x256 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=None desc='Aperio Image Library v10.0.51\r\n46920x33014 [0,100 46000x32914] (256x25'
+  dir 1: 1024x732 tiled=False tile=0x0 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.51\n46000x32914 -> 1024x732 - |AppMag = 20|S'
+  dir 2: 11500x8228 tiled=True tile=256x256 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=None desc='Aperio Image Library v10.0.51\r\n46920x33014 [0,100 46000x32914] (256x25'
+  dir 3: 2875x2057 tiled=True tile=256x256 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=None desc='Aperio Image Library v10.0.51\r\n46920x33014 [0,100 46000x32914] (256x25'
+  dir 4: 387x463 tiled=False tile=0x0 LZW/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.51\nlabel 387x463'
+  dir 5: 1280x431 tiled=False tile=0x0 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=9 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.51\nmacro 1280x431'
+  tifffile pages: [(46000, 32914, True, 'JPEG', 'RGB'), (1024, 732, False, 'JPEG', 'RGB'), (11500, 8228, True, 'JPEG', 'RGB'), (2875, 2057, True, 'JPEG', 'RGB'), (387, 463, False, 'LZW', 'RGB'), (1280, 431, False, 'JPEG', 'RGB')]
+  tifffile res tags: None None
+  openslide levels: 3 [(46000, 32914), (11500, 8228), (2875, 2057)] [1.0, 4.0001, 16.0005]
+  mpp: 0.499 0.499 objective: 20 aperio.MPP: 0.4990
+  check_structure: OK ['JPEG/RGB', 'JPEG/RGB', 'JPEG/RGB']
+
+=== CMU-1-JP2K-33005.svs
+detect_format: aperio
+probe: SourceProbe(recognised=True, format_code='aperio-svs', detail="OpenSlide vendor 'aperio'; level encoding Aperio JPEG 2000 RGB/RGB")
+  dir 0: 46000x32893 tiled=True tile=240x240 Aperio JPEG 2000 RGB/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \r\n46000x32914 [0,0 46000x32893] (240x240)'
+  dir 1: 1024x732 tiled=False tile=0x0 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \n46000x32893 -> 1024x732 - ;CMU-1;Aperio '
+  dir 2: 11500x8223 tiled=True tile=240x240 Aperio JPEG 2000 RGB/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \r\n46000x32914 [0,0 46000x32893] (240x240)'
+  dir 3: 2875x2055 tiled=True tile=240x240 Aperio JPEG 2000 RGB/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \r\n46000x32914 [0,0 46000x32893] (240x240)'
+  dir 4: 387x463 tiled=False tile=0x0 LZW/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \nlabel 387x463'
+  dir 5: 1280x431 tiled=False tile=0x0 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=9 subifds=False tile0-colour=- desc='Aperio Image Library v11.2.1 \nmacro 1280x431'
+  tifffile pages: [(46000, 32893, True, 'APERIO_JP2000_RGB', 'RGB'), (1024, 732, False, 'JPEG', 'RGB'), (11500, 8223, True, 'APERIO_JP2000_RGB', 'RGB'), (2875, 2055, True, 'APERIO_JP2000_RGB', 'RGB'), (387, 463, False, 'LZW', 'RGB'), (1280, 431, False, 'JPEG', 'RGB')]
+  tifffile res tags: None None
+  openslide levels: 3 [(46000, 32893), (11500, 8223), (2875, 2055)] [1.0, 4.0001, 16.0032]
+  mpp: 0.499 0.499 objective: 20 aperio.MPP: 0.4990
+  check_structure: OK ['Aperio JPEG 2000 RGB/RGB', 'Aperio JPEG 2000 RGB/RGB', 'Aperio JPEG 2000 RGB/RGB']
+
+=== JP2K-33003-1.svs
+detect_format: aperio
+probe: SourceProbe(recognised=True, format_code='aperio-svs', detail="OpenSlide vendor 'aperio'; level encoding Aperio JPEG 2000 YCbCr/RGB")
+  dir 0: 15374x17497 tiled=True tile=256x256 Aperio JPEG 2000 YCbCr/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.50\r\n16000x17597 [0,100 15374x17497] (256x25'
+  dir 1: 674x768 tiled=False tile=0x0 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.50\n15374x17497 -> 674x768 - |AppMag = 40|St'
+  dir 2: 3843x4374 tiled=True tile=256x256 Aperio JPEG 2000 YCbCr/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.50\r\n16000x17597 [0,100 15374x17497] (256x25'
+  dir 3: 1921x2187 tiled=True tile=256x256 Aperio JPEG 2000 YCbCr/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.50\r\n16000x17597 [0,100 15374x17497] (256x25'
+  dir 4: 415x422 tiled=False tile=0x0 LZW/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.50\nlabel 415x422'
+  dir 5: 1280x421 tiled=False tile=0x0 JPEG/RGB bits=(8, 8, 8) spp=3 planar=1 subfile=9 subifds=False tile0-colour=- desc='Aperio Image Library v10.0.50\nmacro 1280x421'
+  tifffile pages: [(15374, 17497, True, 'APERIO_JP2000_YCBC', 'RGB'), (674, 768, False, 'JPEG', 'RGB'), (3843, 4374, True, 'APERIO_JP2000_YCBC', 'RGB'), (1921, 2187, True, 'APERIO_JP2000_YCBC', 'RGB'), (415, 422, False, 'LZW', 'RGB'), (1280, 421, False, 'JPEG', 'RGB')]
+  tifffile res tags: None None
+  openslide levels: 3 [(15374, 17497), (3843, 4374), (1921, 2187)] [1.0, 4.0004, 8.0018]
+  mpp: 0.24979999999999999 0.24979999999999999 objective: 40 aperio.MPP: 0.2498
+  check_structure: OK ['Aperio JPEG 2000 YCbCr/RGB', 'Aperio JPEG 2000 YCbCr/RGB', 'Aperio JPEG 2000 YCbCr/RGB']
+
+=== Generic-TIFF/CMU-1.tiff
+detect_format: generic-tiff
+probe: SourceProbe(recognised=True, format_code='generic-tiff', detail="OpenSlide vendor 'generic-tiff'; level encoding JPEG/YCbCr")
+  dir 0: 46000x32914 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=0 subifds=False tile0-colour=None desc=''
+  dir 1: 23000x16457 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=None desc=''
+  dir 2: 11500x8228 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=None desc=''
+  dir 3: 5750x4114 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=None desc=''
+  dir 4: 2875x2057 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=None desc=''
+  dir 5: 1437x1028 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=None desc=''
+  dir 6: 718x514 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=None desc=''
+  dir 7: 359x257 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=None desc=''
+  dir 8: 179x128 tiled=True tile=256x256 JPEG/YCbCr bits=(8, 8, 8) spp=3 planar=1 subfile=1 subifds=False tile0-colour=None desc=''
+  tifffile pages: [(46000, 32914, True, 'JPEG', 'YCBCR'), (23000, 16457, True, 'JPEG', 'YCBCR'), (11500, 8228, True, 'JPEG', 'YCBCR'), (5750, 4114, True, 'JPEG', 'YCBCR'), (2875, 2057, True, 'JPEG', 'YCBCR'), (1437, 1028, True, 'JPEG', 'YCBCR'), (718, 514, True, 'JPEG', 'YCBCR'), (359, 257, True, 'JPEG', 'YCBCR'), (179, 128, True, 'JPEG', 'YCBCR')]
+  tifffile res tags: (10, 1) 3
+  openslide levels: 9 [(46000, 32914), (23000, 16457), (11500, 8228), (5750, 4114), (2875, 2057), (1437, 1028), (718, 514), (359, 257), (179, 128)] [1.0, 2.0, 4.0001, 8.0002, 16.0005, 32.0143, 64.0509, 128.1019, 257.0619]
+  mpp: 1000 1000 objective: None aperio.MPP: None
+  check_structure: OK ['JPEG/YCbCr', 'JPEG/YCbCr', 'JPEG/YCbCr', 'JPEG/YCbCr', 'JPEG/YCbCr', 'JPEG/YCbCr', 'JPEG/YCbCr', 'JPEG/YCbCr', 'JPEG/YCbCr']

@@ -179,13 +179,15 @@ The bound dataset carries every dataset limitation. Under `slide_is_patient` it 
 
 ## 4. Format codes and support
 
-`infrastructure/format_support.py` (the core names no format; the table is injected):
+`infrastructure/format_support.py` (the core names no format; the table is injected). Within a code, the reader refuses every untested variant, and `validate --check-files` names it ("the content is in a refused variant (…)"). Accepted files are reported with their variant and its evidence class (`files.variants` / `file_variants`), so a supported code never implies that every variant is certified. Variant-level evidence: `010-format-compatibility.md`.
+
+Scientific eligibility (C-F3, TASK-010-004): a `research` project accepts only `supported` codes whose files are of a real-fixture validated variant; it refuses others at `extract` and `train` (exit 3). `unverified` codes stay extractable for `engineering` projects, whose status records why. Unit 010-003 certifies reader variants, not datasets.
 
 | Code | Support | Note |
 |---|---|---|
 | `zeiss-czi` | supported | F-CZI-01, generated CZI |
-| `aperio-svs` | supported | Single-level JPEG tested (F-SVS-01); multi-level and JPEG 2000 UNVERIFIED |
-| `generic-tiff` | unsupported | Not allow-listed (Unit 010-003) |
+| `aperio-svs` | supported | Real-fixture validated variants: JPEG/RGB single and multi-level (F-SVS-01, F-SVS-02), JPEG 2000 33005 and 33003 multi-level (F-SVS-03, F-SVS-04); other level encodings refused (Unit 010-003) |
+| `generic-tiff` | unverified (extractable for engineering; not scientifically eligible) | JPEG/YCbCr multi-level real-fixture validated except physical spacing (F-TIFF-01 has placeholder resolution); none / deflate / JPEG-RGB synthetic only; OME-TIFF, SubIFD pyramids, other encodings and pixel types refused |
 | `hamamatsu-ndpi`, `leica-scn`, `mirax`, `ome-tiff`, `philips-tiff`, `ventana-bif` | unsupported | Need a dataset and a tested fixture |
 | `dicom-wsi` | out of scope | SPEC-003 |
 

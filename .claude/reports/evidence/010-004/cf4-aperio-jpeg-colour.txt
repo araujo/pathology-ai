@@ -1,0 +1,28 @@
+# C-F4 Aperio JPEG colour consistency evidence (TASK-010-004 §2), 2026-12-09
+# OpenSlide 4.0.1; Pillow encoders; synthetic one-level Aperio JPEG/RGB (Photometric RGB), 6 tiles with different colour declarations
+
+## 1. Colour declarations of every JPEG tile of the real Aperio JPEG fixtures (markers only; no pixel decoded)
+CMU-1-Small-Region.svs dir 0 2220x2967 photometric=2 tiles=130 declared={'None': 130}
+CMU-1.svs dir 0 46000x32914 photometric=2 tiles=23220 declared={'None': 23220}
+CMU-1.svs dir 2 11500x8228 photometric=2 tiles=1485 declared={'None': 1485}
+CMU-1.svs dir 3 2875x2057 photometric=2 tiles=108 declared={'None': 108}
+# all tiles declare nothing (no JFIF, no Adobe APP14, component ids not R,G,B): Photometric RGB governs; the independent reference (tests/tiff_support.reference_tile) decodes them as RGB and equals OpenSlide (010-003 §17)
+
+## 2. Before the change: OpenSlide decoding vs the pattern (adapter checked Aperio tiles not at all)
+vendor aperio
+tile 0: adobe0-rgb (generator default, consistent)       declared=RGB    max_err=  0 mean_err=  0.00
+tile 1: jfif-ycbcr (explicit contradiction)              declared=YCbCr  max_err=139 mean_err= 58.92
+tile 2: unmarked ycbcr samples (as real Aperio tiles)    declared=None   max_err=157 mean_err= 61.33
+tile 3: unmarked rgb samples (undeclared)                declared=None   max_err=  0 mean_err=  0.00
+tile 4: rgb samples, ids R,G,B only                      declared=RGB    max_err=  0 mean_err=  0.00
+tile 5: ycbcr samples, ids R,G,B (contradiction)         declared=RGB    max_err=133 mean_err= 92.33
+
+## 3. After the change (adapter per-read-tile check extended to Aperio JPEG levels)
+adapter tile 0: adobe0-rgb (generator default, consistent)       returned max_err=  0
+adapter tile 1: jfif-ycbcr (explicit contradiction)              REFUSED UnsupportedReadOperationError: aperio directory 0 tile 1: JPEG tile declares YCbCr but Photometric is RGB; OpenSlide woul
+adapter tile 2: unmarked ycbcr samples (undetectable)            returned max_err=157
+adapter tile 3: unmarked rgb samples (as real Aperio tiles)      returned max_err=  0
+adapter tile 4: rgb samples, ids R,G,B only                      returned max_err=  0
+adapter tile 5: ycbcr samples, ids R,G,B (undetectable)          returned max_err=133
+
+# Outcome: risk existed for an explicit contradicting declaration (tile 1) and is refused now. Tiles 2 and 5 hold YCbCr samples while declaring nothing / declaring RGB: indistinguishable from markers, decoded as Photometric specifies (TIFF TN2); not claimed as validated.

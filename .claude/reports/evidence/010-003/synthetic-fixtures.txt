@@ -1,0 +1,53 @@
+SYNTHETIC pyramidal TIFF fixtures (SPEC-010 Unit 010-003) — generated, never committed
+{
+ "block": 128,
+ "downsamples": [
+  1,
+  2,
+  4
+ ],
+ "generator": "pathology-ai synthetic pyramidal TIFF v1",
+ "level0": [
+  1536,
+  1024
+ ],
+ "levels": 3,
+ "lossless": [
+  "aperio-j2k-rgb",
+  "generic-deflate",
+  "generic-none"
+ ],
+ "mpp_level0_um": 0.25,
+ "resolution_unit": "centimetre (inch for the INCH variant)",
+ "tile": 256,
+ "tolerance": {
+  "aperio-j2k-ycbcr": 4,
+  "aperio-jpeg": 3,
+  "generic-jpeg-rgb": 3,
+  "generic-jpeg-ycbcr": 3
+ },
+ "variants": [
+  "aperio-j2k-rgb",
+  "aperio-j2k-ycbcr",
+  "aperio-jpeg",
+  "generic-deflate",
+  "generic-jpeg-rgb",
+  "generic-jpeg-ycbcr",
+  "generic-none"
+ ]
+}
+versions: numpy 2.5.4, Pillow 12.3.0 (libjpeg-turbo 3.1.4.1, openjpeg 2.5.4), tifffile 2026.11.26, OpenSlide 4.0.1
+
+variant                 sha256 (write 1)                                                  same bytes on write 2  levels (encoding)
+aperio-j2k-rgb          061860da1d2af9929a5de77dc9a42c3d6634c6992220b1f4ec675c95eaf94c0d  True   3 (Aperio JPEG 2000 RGB/RGB)
+aperio-j2k-ycbcr        1e7a13db2c4a4c82126aee687120e3742cbbdd7bcfee6f3955ea6ed7e719a77e  True   3 (Aperio JPEG 2000 YCbCr/RGB)
+aperio-jpeg             ed9ad0bdca81fee55afad9cf8b814be1ca89b5cf6e3c34e596cd7e09fa968f11  True   3 (JPEG/RGB)
+generic-deflate         840f795656f3b5828db9aed80b5e93af46e00401c1698e2c872cb6629cf9c6d1  True   3 (Adobe deflate/RGB)
+generic-jpeg-rgb        187282204a9ed2724a5100c28e3c11f43cfd3ffd42b82007ae81bb5910e2763c  True   3 (JPEG/RGB)
+generic-jpeg-ycbcr      44b447c0bd223d083bd7fb93f8415eb3fb2b897c69a8d7fc67cd758a6b5a8fa4  True   3 (JPEG/YCbCr)
+generic-none            dc59fdfc3c82be7abe53100743fcd5d160deebdb2d283d6f6113820323ab08ca  True   3 (none/RGB)
+tifffile-deflate-cm     c69ba52288c306d84177764cce399ef96c86c291e3df0ebaf376c80651c4d236  True   3
+tifffile-inch           ada14791ca3ce359d12fa79399b29f6963db2f4e1ba98a5dbd312dfa99c10a33  True   3
+tifffile-no-resolution  d751d49e3804f7d6bcafeeff2a51c44fe328717bc942ddeeb53e0fef59129642  True   3
+
+JPEG and JPEG 2000 bytes depend on the Pillow codec versions; checksums are recorded, not asserted by tests.
