@@ -4,8 +4,8 @@
 - G10-ARCHITECTURE: **APPROVED WITH CONDITIONS** (2026-12-06). D-1 … D-12 as recommended in report §12; D-13 … D-15 decided as recorded in §17.
 - Unit 010-001: **COMPLETE**. G10-DATASET: **APPROVED** (final, 2026-12-07); consolidated baseline `c053afe` published (§19).
 - Unit 010-002: **COMPLETE**. G10-PROJECT: **APPROVED WITH CONDITIONS** (2026-12-08); consolidated and published (§20; report `.claude/reports/010-002-implementation-report.md` §17).
-- Unit 010-003: G10-FORMATS **APPROVED WITH CONDITIONS** (TASK-010-004 §1); consolidated under C-F1 … C-F5 (2026-12-09, §22; report `.claude/reports/010-003-implementation-report.md` Part C) and published as a separate consolidation commit (baseline of Unit 010-004).
-- Unit 010-004: **authorized** by TASK-010-004 (`.claude/prompts/010-004-independent-instance-execution.md`) after the Unit 010-003 consolidation; G10-INSTANCE PENDING.
+- Unit 010-003: G10-FORMATS **APPROVED WITH CONDITIONS** (TASK-010-004 §1); consolidated under C-F1 … C-F5 (2026-12-09, §22; report `.claude/reports/010-003-implementation-report.md` Part C) and published as `bd4a938` (fast-forward `2b592ef..bd4a938`), the Unit 010-004 baseline.
+- Unit 010-004: **implemented and consolidated** (TASK-010-004, TASK-010-004-C; report `.claude/reports/010-004-implementation-report.md`); G10-INSTANCE **APPROVED WITH CONDITIONS** (TASK-010-004-C, 2026-12-09), C-I1 … C-I5 consolidated (§23); local consolidation commit, **not pushed**; final G10-INSTANCE approval, G10-RELEASE-CPU assessment and the SPEC-011 task belong to the next architecture review.
 - Units 010-005, 010-006 and SPEC-011: not authorized.
 **Priority:** P0 (the researcher release now precedes AGDX hardware certification)
 **Dependencies:** SPEC-003 (readers), SPEC-004 (preprocessing), SPEC-005/006 (embeddings), SPEC-007 (MIL), SPEC-008 (governance patterns; protocol unchanged), SPEC-009 Units 001–004 and 005-A (storage, identity, numerics, orchestration)
@@ -212,8 +212,8 @@ Unit 010-001 is specified in `.claude/prompts/010-001-multi-tissue-foundation.md
 | G10-DATASET | 010-001 acceptance (task document §8) | **APPROVED** (final, 2026-12-07) | I-1 approved; I-2 approved with conditions; R-1 … R-4 accepted; C-D2, C-D3, C-D5 verified in Unit 010-001; C-D1, C-D4 recorded as requirements (report 010-001 §10); §19 |
 | G10-PROJECT | Two synthetic projects run validate → report end to end on CPU; isolation tests pass | **APPROVED WITH CONDITIONS** (2026-12-08) | C-D1, C-D4, C-D5 propagation met; TASK-010-002 A1 … A10 PASS; P-1 approved; P-2, P-3 approved with conditions, verified (report 010-002 §17); CPU-only until Unit 010-004 |
 | G10-FORMATS | Per format: conformance suite passes on an authorized real fixture; matrix updated | **APPROVED WITH CONDITIONS** (TASK-010-004 §1, 2026-12-09); C-F1 … C-F5 consolidated (§22). Real-fixture validated: Aperio JPEG single/multi-level, JPEG 2000 33005 and 33003 multi-level (F-SVS-01…04); generic TIFF JPEG/YCbCr except physical spacing (F-TIFF-01). No complete target dataset certified | `generic-tiff` stays `unverified` (never scientifically eligible) until a real file with valid spatial metadata passes; F-1…F-7 ratified; R-1 (smaller-axis downsample), R-2 (sub-pixel provenance), R-3 (0.05–20 µm/px generic-TIFF plausibility range: adapter policy, not a scanner or biological specification) ratified subject to C-F1, C-F2; matrices `.claude/architecture/010-format-compatibility.md` |
-| G10-INSTANCE | Preflight refuses every detectable unsupported configuration (ADR-010B table); an instance never selects an ungranted GPU (fake inventories, no CUDA); two instances run concurrently without interference; TASK-010-004 A1 … A20 | PENDING (Unit 010-004 authorized, TASK-010-004) | F-10-1, D-13, D-15; C-D1, C-D4 |
-| G10-RELEASE-CPU | DATASET, PROJECT, INSTANCE, and at least one non-CZI format SUPPORTED | PENDING | C-D1: separate from GPU release |
+| G10-INSTANCE | Preflight refuses every detectable unsupported configuration (ADR-010B table); an instance never selects an ungranted GPU (fake inventories, no CUDA); two instances run concurrently without interference; TASK-010-004 A1 … A20 | **APPROVED WITH CONDITIONS** (TASK-010-004-C, 2026-12-09); C-I1 … C-I5 consolidated (§23); final approval pending review of the interface inventory (A20) and of I-1 … I-10 | F-10-1, D-13, D-15; C-D1, C-D4; I-1 … I-10 (ADR-010B D11, report 010-004 Part C) resubmitted individually; actual notebook environment UNVERIFIED (D-14) |
+| G10-RELEASE-CPU | DATASET, PROJECT, INSTANCE, and at least one non-CZI format SUPPORTED | PENDING (assessment at the next review; facts in §23) | C-D1: separate from GPU release. Not an operational AGDX release: no research-status project executed end to end, no dataset onboarded, notebook compatibility unverified |
 | G10-RELEASE-GPU | RELEASE-CPU **and** F-B7 corrected **and** 005-B/005-C completed in the researcher deployment phase, with a scope covering the notebook environment (D-14) **and** G9-GPU-VALIDATION **and** a scientific-CUDA authorization (N-6) | PENDING; outside SPEC-010 | C-D1 |
 | G9-GPU-VALIDATION (SPEC-009) | Hardware validation | **PENDING** | Not changed by SPEC-010 |
 
@@ -234,7 +234,7 @@ Report §11.3 is normative. Synthetic fixtures and existing authorized local fix
 | `make evaluate PROJECT=x` | `pathology-ai-project evaluate …` |
 | `make report PROJECT=x` | `pathology-ai-project report …` (JSON + Markdown facts; rendering is SPEC-011) |
 
-The Makefile passes the project path and nothing else.
+The Makefile passes the project path and nothing else. *Superseded in detail by the reconciled interface inventory (`.claude/architecture/011-researcher-interface-inventory.md`, TASK-010-004-C): the target names above are proposals, not existing capabilities; wrappers must also activate the instance profile explicitly and fail closed without it (inventory §6.5).*
 
 ## 14. Constraints and governance
 
@@ -337,3 +337,40 @@ Consolidation outcomes (report 010-003 Part C):
 | C-F4 JPEG colour | Risk existed for Aperio (explicit YCbCr declaration under Photometric RGB: silent max error 139). Per-read-tile check extended to Aperio JPEG levels; F-SVS-01 … 04 unaffected |
 | C-F5 documentation | Reports, matrices, ledger and roadmap reconciled; earlier synthetic-only results marked historical |
 
+**Publication.** Consolidation commit `bd4a938` (fast-forward from `2b592ef`, no trailer) = Unit 010-004 baseline.
+
+**Unit 010-004 (2026-12-09).** Implemented per TASK-010-004 §4–§10: explicit GPU grants for the supervisor's instance profile (F-10-1, D-15), filesystem and storage preflight for every project and instance (D4, D-13), instance root and private lock namespace, recovery scenarios with real processes, SPEC-011 interface inventory (`.claude/architecture/011-researcher-interface-inventory.md`). Research projects stay CPU-only, identity version 1. Decisions I-1 … I-10: ADR-010B D11, report 010-004 §3. Remaining GPU-release prerequisites: report 010-004 §10. G10-INSTANCE PENDING; G10-RELEASE-CPU, G10-RELEASE-GPU, G9-GPU-VALIDATION PENDING.
+
+## 23. TASK-010-004-C: architecture review of Unit 010-004 and consolidation (2026-12-09)
+
+Authority: `.claude/prompts/010-004-C-instance-consolidation.md` (persisted verbatim). Recorded verdict:
+
+- Unit 010-003 consolidated revision `bd4a938`: accepted. G10-FORMATS: APPROVED WITH CONDITIONS.
+- Unit 010-004 implementation: accepted for consolidation. **G10-INSTANCE: APPROVED WITH CONDITIONS.**
+- G10-RELEASE-CPU, G10-RELEASE-GPU, G9-GPU-VALIDATION: PENDING.
+- Accepted Unit 010-004 validation: default 1586/161, extended 1639/108, extended + real 1699/48, +39 tests, 0 failures, C2 11/11, smoke listing unchanged; A1 … A19 PASS; A20 pending the inventory review.
+- Ratified: explicit GPU grants, conflicting-grant refusal, operator-mode preservation, independent instances, local filesystem restrictions, recovery semantics. I-1 … I-10 resubmitted individually (report 010-004 Part C); no omitted decision is assumed ratified.
+
+Consolidation conditions (detail: report 010-004 Part C; ADR-010B D12):
+
+| Condition | Outcome |
+|---|---|
+| C-I1 pre-upgrade extraction index | The limitation was real: the index names no reader semantics. Every command that reuses an index now verifies it against the current reader without encoding and refuses a stale one with an actionable reason; regression tests with emulated 2b592ef artifacts (extract, train, evaluate, report, recovery, control). No new identity or schema; nothing deleted, rewritten or migrated |
+| C-I2 storage reserve | Default and override ratified as implemented; override parsing hardened (ASCII digits); boundary, small-volume, invalid-value and wording tests; capacity / user-available space / quotas documented; no reservation or quota claimed; ENOSPC and notebook quotas not certified |
+| C-I3 profile activation | Runtime proof that the researcher entry point never lists GPUs or initializes CUDA (with and without the profile); a set but invalid instance root is refused before GPU discovery; operator mode unchanged; SPEC-011 wrapper requirements recorded (inventory §6.5). Correction: GPU modules are loaded in the project process through `bootstrap` (no call reaches them) |
+| C-I4 final validation | Report 010-004 Part C (counts, reconciliation, first-run failures, evidence `evidence/010-004/c-*`) |
+| C-I5 interface inventory | Reconciled against the code; ten corrections to the draft; non-existing functionality listed |
+
+Readiness distinctions (no operational AGDX release is claimed):
+
+| Dimension | State |
+|---|---|
+| Framework implementation completeness | Units 010-001 … 010-004 implemented; binary and multiclass research projects run end to end on CPU with synthetic data |
+| CPU scientific eligibility | Identity v1 on CPU, eligible formats and variants, non-synthetic encoder; no research-status project has been executed end to end (UNI never run in a project; no checkpoint configured) |
+| Synthetic engineering validation | Complete for the six commands, recovery, isolation, instances and grants (fake GPU inventories) |
+| Real-format conformance | CZI and the real-fixture Aperio variants; **`generic-tiff` unverified and scientifically ineligible** |
+| Dataset-specific onboarding | None certified (SurGen remains the C2-bound baseline) |
+| Actual notebook compatibility | UNVERIFIED (no AGDX access; filesystems, quotas, persistence, GPU allocation unknown; D-14) |
+| GPU scientific authorization | None (N-6); G10-RELEASE-GPU and G9-GPU-VALIDATION PENDING |
+
+Multilabel and ordinal classification remain outside R1 (Units 010-005, 010-006 not authorized). C2 paused; Phase D unstarted; SPEC-011 not started.

@@ -711,6 +711,23 @@ class DeviceLockNamespaceError(ResourceUnavailableError):
 # ----------------------------------------------------------- research projects (SPEC-010 Unit 002)
 
 
+class GpuGrantError(ResourceUnavailableError):
+    """An independent researcher instance's GPU grant is invalid, conflicting or ambiguous, or a
+    request exceeds it or names physical devices (SPEC-010 Unit 010-004, F-10-1). Fail closed:
+    nothing is scheduled and nothing falls back to CPU."""
+
+    code = "GPU_GRANT"
+
+
+class InstancePreflightError(DomainError):
+    """An independent researcher instance or project would run on unsupported storage (network,
+    cluster, unknown or unacknowledged ephemeral filesystems; remote WSI sources), on roots it
+    cannot write or another account owns, or below the storage reserve. Application-level
+    checks, not operating-system security (SPEC-010 Unit 010-004)."""
+
+    code = "INSTANCE_PREFLIGHT"
+
+
 class ProjectContractError(DomainError, ValueError):
     """A research project (`pathology-ai.research-project/1`) is malformed, names an unknown or
     unsupported value, or declares one value in two places. Nothing is inferred or defaulted

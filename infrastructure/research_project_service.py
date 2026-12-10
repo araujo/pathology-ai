@@ -23,8 +23,15 @@ refused (`ExperimentConflictError`). Mutating commands hold the project lock and
 attempt records under `runs/attempts/`.
 
 Execution boundaries (C-D1): identity version 1 on CPU only; extraction runs in this process, one
-slide at a time, and never acquires a GPU (GPU grants are Unit 010-004). The SPEC-009 supervisor
-and its operator-managed mode are not used and not changed.
+slide at a time, and never acquires a GPU. The SPEC-009 supervisor and its operator-managed mode
+are not used and not changed.
+
+Independent instances (Unit 010-004, `infrastructure.instance`): `init` and every mutating command
+first run the storage preflight (local filesystems for the artifact root, the instance root and
+every read root; ownership, permissions, storage reserve; with `$PATHOLOGY_AI_INSTANCE_ROOT`, the
+instance root and its private lock namespace) and refuse with `INSTANCE_PREFLIGHT`. `validate`
+reports the preflight. Projects import no GPU inventory: GPU grants (`infrastructure.gpu_grant`)
+belong to the supervisor's instance profile.
 
 This module lives in infrastructure because it composes file-backed adapters (as the SPEC-009
 orchestration does); the platform and MIL services are injected by the composition root.
@@ -63,10 +70,10 @@ from domain.errors import (
     ProjectProvenanceError,
 )
 from domain.hashing import canonical_json, short_digest, to_canonical
-from domain.ids import ImageId, PipelineId, Version
+from domain.ids import ImageId, PipelineId, StageId, Version
 from domain.mil import GENERATED_STRATEGY, MILDatasetManifest, Partition, SplitManifest
 from domain.modality import KNOWN_MODALITIES
-from domain.orchestration import pipeline_digest
+from domain.orchestration import estimate_extraction_bytes, pipeline_digest
 from domain.pipeline import ConfigValue, PipelineDefinition, PipelineRef
 from domain.research_project import (
     AUTHORIZED_DEVICE,
@@ -102,6 +109,7 @@ from infrastructure.dataset_sources import (
 )
 from infrastructure.durable import storage_io
 from infrastructure.embedding_store import NumpyEmbeddingStoreProvider
+from infrastructure.instance import Preflight, instance_root, preflight
 from infrastructure.mil_artifacts import (
     read_dataset,
     read_document,
@@ -112,8 +120,10 @@ from infrastructure.mil_artifacts import (
 from infrastructure.mil_config import LABEL_COLUMNS, build_dataset, build_split
 from infrastructure.project_workspace import (
     CachedStoreProvider,
+    IndexedStoreCheck,
     ProjectLayout,
     SourceCheck,
+    StaleIndexError,
     cache_candidates,
     check_disjoint,
     claim,
@@ -380,6 +390,52 @@ class ResearchProjectService:
                 "engineering evidence"
             )
 
+    @staticmethod
+    def _estimate(p: Prepared) -> int | None:
+        """Upper bound of the embedding stores extraction may still write (every eligible slide at
+        its patch budget); None when the pipeline declares no embedding dimension."""
+        if _index_path(p).exists():
+            return 0
+        configs = {}
+        for stage in (EMBED_STAGE, "plan"):
+            definition = p.pipeline.stage(StageId(stage))
+            configs[stage] = dict(definition.config) if definition is not None else {}
+        for stage, key, value in p.overrides:
+            configs.setdefault(stage, {})[key] = value
+        embed = configs[EMBED_STAGE]
+        dim, budgets = (
+            embed.get("embedding_dim"),
+            [
+                c.get("max_patches")
+                for c in configs.values()
+                if isinstance(c.get("max_patches"), int)
+            ],
+        )
+        if not isinstance(dim, int) or isinstance(dim, bool) or dim < 1 or not budgets:
+            return None
+        rows = min(b for b in budgets if isinstance(b, int))
+        return len(p.bound.eligible()) * estimate_extraction_bytes(rows, dim)
+
+    @staticmethod
+    def _preflight_for(
+        sources: ProjectSources, layout: ProjectLayout, estimate: int | None
+    ) -> Preflight:
+        reads: dict[str, Path] = {"dataset": sources.dataset_dir}
+        reads.update({f"wsi root {k}": v for k, v in sources.roots.items()})
+        if sources.embedding_cache is not None:
+            reads["embedding cache"] = Path(sources.embedding_cache)
+        return preflight(
+            artifact_root=layout.root,
+            read_roots=reads,
+            ephemeral_ack=sources.ephemeral_storage_acknowledged,
+            estimate_bytes=estimate,
+            instance=instance_root(),
+        )
+
+    @staticmethod
+    def _require_instance(pf: Preflight) -> None:
+        pf.require()
+
     def _summary(self, p: Prepared) -> dict[str, object]:
         b = p.bound
         status, reasons = self._status(p, p.encoder_synthetic)
@@ -418,6 +474,7 @@ class ResearchProjectService:
         """Prepare, take the project lock, and record the attempt (operational only)."""
         p = self._prepare(path)
         require_owned(p.layout, p.sources.identity)
+        self._require_instance(self._preflight_for(p.sources, p.layout, self._estimate(p)))
         attempt = new_attempt_id()
         with project_lock(p.layout, p.sources.identity):
             base = {
@@ -457,6 +514,7 @@ class ResearchProjectService:
         sources = load_project(file)
         layout = resolve_layout(sources)
         check_disjoint(layout, sources)
+        self._require_instance(self._preflight_for(sources, layout, None))
         owner = read_owner(layout)
         if owner is not None and owner != sources.identity.project_id:
             claim(layout, sources.identity)  # raises the ownership refusal
@@ -486,11 +544,13 @@ class ResearchProjectService:
             checks = svc.check_files(p.dataset, p.sources.roots, verify_checksums=verify_checksums)
             files = dict(sorted(Counter(c.checksum for c in checks).items()))
             variants = dict(sorted(Counter(c.variant or "<none>" for c in checks).items()))
+        pf = self._preflight_for(p.sources, p.layout, self._estimate(p))
         return {
             **self._summary(p),
             "extraction_blockers": blockers,
             "file_checks": files,
             "file_variants": variants,
+            "preflight": pf.report(),
         }
 
     def _blockers(self, p: Prepared, *, verify_checkpoint: bool) -> list[str]:
@@ -528,7 +588,7 @@ class ResearchProjectService:
         steps.append({"stage": "init", "status": "done" if initialized else "missing"})
         blockers = self._blockers(p, verify_checkpoint=False)
         index_path = _index_path(p)
-        index = self._read_index(p, index_path) if index_path.exists() else None
+        index = self._read_index(p, index_path, None) if index_path.exists() else None
         if index is not None:
             steps.append(
                 {
@@ -561,7 +621,7 @@ class ResearchProjectService:
         evaluation: dict[str, object] = {"stage": "evaluate", "status": "missing"}
         report: dict[str, object] = {"stage": "report", "status": "missing"}
         if index is not None and initialized:
-            ctx = self._experiment_inputs(p, write=False, required=False)
+            ctx = self._experiment_inputs(p, write=False, attempt=None, required=False)
             if ctx is not None:
                 mil = self._mil([p.layout.stores, *self._caches(p)], p.layout.checkpoints)
                 try:
@@ -603,7 +663,12 @@ class ResearchProjectService:
     def _caches(self, p: Prepared) -> list[Path]:
         return [] if p.sources.embedding_cache is None else [Path(p.sources.embedding_cache)]
 
-    def _read_index(self, p: Prepared, path: Path) -> ExtractionIndex:
+    def _read_index(self, p: Prepared, path: Path, attempt: str | None) -> ExtractionIndex:
+        """The extraction index of this configuration. With `attempt` (every command that
+        reuses it: extract, train, evaluate, report) it is also verified against the current
+        reader and extraction semantics (C-I1): the index names no reader version, so one written
+        under other semantics (for example before the Unit 010-003 reader correction) would
+        otherwise be reused as-is. Without `attempt` (`plan`) it is only read."""
         index = read_document(ExtractionIndex, path, ProjectProvenanceError)
         expected = [(r.slide_id, r.image_id, p.dataset.slide(r.slide_id).sha256)
                     for r in p.bound.eligible()]  # fmt: skip
@@ -613,6 +678,23 @@ class ResearchProjectService:
             or [(s.slide_id, s.image_id, s.sha256) for s in index.slides] != expected
         ):
             raise ProjectProvenanceError(f"{path.name} does not describe this extraction")
+        if attempt is not None:
+            try:
+                slides, _, synthetic = self._derive(p, attempt, index)
+            except StaleIndexError as exc:
+                raise ProjectProvenanceError(
+                    f"{path.name} cannot be reused: {exc}. The index was written under other "
+                    "reader or extraction semantics (for example before the Unit 010-003 reader "
+                    "correction). Nothing was reused, deleted or rewritten. To extract with the "
+                    f"current reader, move {p.layout.relative(path)} out of the project (keep it "
+                    "as historical evidence) and run extract again, or use a new artifacts.root"
+                ) from None
+            if self._index(p, slides, synthetic).digest != index.digest:
+                raise ProjectProvenanceError(
+                    f"{path.name} cannot be reused: its stores now derive another index (run "
+                    "identity, content or encoder flag differ); move it out of the project and "
+                    "run extract again"
+                )
         return index
 
     def extract(self, path: Path) -> dict[str, object]:
@@ -623,95 +705,12 @@ class ResearchProjectService:
             write_once(bound_doc, p.bound)
             index_path = _index_path(p)
             if index_path.exists():
-                index = self._read_index(p, index_path)
+                index = self._read_index(p, index_path, attempt)
                 return {**self._summary(p), "reused_index": True, "slides": len(index.slides),
+                        "index_verified": True,
                         "index": p.layout.relative(index_path)}  # fmt: skip
-            rows = DatasetService(self._formats).slide_list(p.dataset, p.bound, p.sources.roots)
-            ckpt = p.sources.checkpoint_path
-            bindings: dict[str, Path] = {}
-            if ckpt is not None:
-                if not Path(ckpt).is_file():
-                    raise ProjectPrerequisiteError("the encoder checkpoint file does not exist")
-                if self._hasher(Path(ckpt)) != p.sources.extraction.checkpoint_sha256:
-                    raise ProjectContractError(
-                        "the encoder checkpoint SHA-256 differs from the declared one"
-                    )
-                bindings = {p.sources.extraction.encoder: Path(ckpt)}
-            platform = self._platform(bindings)
-            pipeline = platform.pipelines.get(p.pipeline.ref)
-            if pipeline_digest(pipeline) != p.science.pipeline_digest:
-                raise ProjectProvenanceError("the pipeline definition changed during the command")
-            workspace = p.layout.output("runs", "attempts", attempt)
-            with storage_io("create attempt workspace", workspace):
-                workspace.mkdir(parents=True, exist_ok=True)
-            caches = [NumpyEmbeddingStoreProvider(c) for c in self._caches(p)]
-            slides, fates, synthetic = [], Counter[str](), set()
-            for record, row in zip(p.bound.eligible(), rows, strict=True):
-                bound_source = bind_source(
-                    Path(row["source"]), row["sha256"], workspace, what=f"slide {record.slide_id}"
-                )
-                with bound_source:
-                    provider = CachedStoreProvider(
-                        NumpyEmbeddingStoreProvider(
-                            p.layout.stores, observer=SourceCheck(bound_source)
-                        ),
-                        caches,
-                    )
-                    service = EmbeddingService(
-                        imaging=platform.imaging,
-                        runner=platform.runner,
-                        stores=lambda _out, prov=provider: prov,  # type: ignore[misc]
-                    )
-                    source = ImageSource(
-                        ImageId(row["image_id"]), bound_source.reader_path, KNOWN_MODALITIES["wsi"]
-                    )
-                    outcome = service.run(source, pipeline, p.layout.stores, overrides=p.overrides)
-                    bound_source.check()
-                m = outcome.manifest
-                if not isinstance(m, EmbeddingManifest):
-                    raise ProjectContractError(
-                        "research projects produce identity-version-1 stores"
-                    )
-                store_id = m.store.store_id
-                metrics = outcome.payload.metrics
-                fates[
-                    "reused_from_cache"
-                    if store_id in provider.reused_from_cache
-                    else "reused_in_project"
-                    if metrics.reused_finalized_store
-                    else "resumed"
-                    if metrics.patches_resumed
-                    else "created"
-                ] += 1
-                synthetic.add(m.encoder.synthetic)
-                slides.append(
-                    ExtractedSlide(
-                        slide_id=record.slide_id,
-                        image_id=row["image_id"],
-                        sha256=row["sha256"],
-                        store_id=store_id,
-                        run_identity=m.run_identity,
-                        content_digest=m.content_digest,
-                        rows=m.row_count,
-                    )
-                )
-            with contextlib.suppress(OSError):
-                workspace.rmdir()  # only if empty: bound views are removed as each slide ends
-            if len(synthetic) != 1:
-                raise ProjectProvenanceError("the stores disagree on the encoder's synthetic flag")
-            ex = p.sources.extraction
-            index = ExtractionIndex(
-                extraction_id=p.science.extraction_id,
-                dataset_ref=p.dataset.ref,
-                dataset_digest=p.dataset.digest,
-                pipeline=ex.pipeline,
-                pipeline_digest=p.science.pipeline_digest,
-                encoder=ex.encoder,
-                checkpoint_sha256=ex.checkpoint_sha256,
-                overrides=p.overrides,
-                encoder_synthetic=synthetic.pop(),
-                slides=tuple(sorted(slides, key=lambda s: s.slide_id)),
-            )
+            slides, fates, synthetic = self._derive(p, attempt, None)
+            index = self._index(p, slides, synthetic)
             write_once(index_path, index)
             return {
                 **self._summary(p),
@@ -722,20 +721,122 @@ class ResearchProjectService:
                 "index_digest": index.digest,
             }
 
+    @staticmethod
+    def _index(p: Prepared, slides: list[ExtractedSlide], synthetic: set[bool]) -> ExtractionIndex:
+        if len(synthetic) != 1:
+            raise ProjectProvenanceError("the stores disagree on the encoder's synthetic flag")
+        ex = p.sources.extraction
+        return ExtractionIndex(
+            extraction_id=p.science.extraction_id,
+            dataset_ref=p.dataset.ref,
+            dataset_digest=p.dataset.digest,
+            pipeline=ex.pipeline,
+            pipeline_digest=p.science.pipeline_digest,
+            encoder=ex.encoder,
+            checkpoint_sha256=ex.checkpoint_sha256,
+            overrides=p.overrides,
+            encoder_synthetic=next(iter(synthetic)),
+            slides=tuple(sorted(slides, key=lambda s: s.slide_id)),
+        )
+
+    def _derive(
+        self, p: Prepared, attempt: str, expected: ExtractionIndex | None
+    ) -> tuple[list[ExtractedSlide], Counter[str], set[bool]]:
+        """Run the extraction pipeline over every eligible slide with the current reader,
+        pipeline and encoder. With `expected` (index verification, C-I1), every slide must derive
+        exactly the store the index names, already finalized: nothing is created, resumed or
+        encoded, and the first difference is refused."""
+        rows = DatasetService(self._formats).slide_list(p.dataset, p.bound, p.sources.roots)
+        ckpt = p.sources.checkpoint_path
+        bindings: dict[str, Path] = {}
+        if ckpt is not None:
+            if not Path(ckpt).is_file():
+                raise ProjectPrerequisiteError("the encoder checkpoint file does not exist")
+            if self._hasher(Path(ckpt)) != p.sources.extraction.checkpoint_sha256:
+                raise ProjectContractError(
+                    "the encoder checkpoint SHA-256 differs from the declared one"
+                )
+            bindings = {p.sources.extraction.encoder: Path(ckpt)}
+        platform = self._platform(bindings)
+        pipeline = platform.pipelines.get(p.pipeline.ref)
+        if pipeline_digest(pipeline) != p.science.pipeline_digest:
+            raise ProjectProvenanceError("the pipeline definition changed during the command")
+        workspace = p.layout.output("runs", "attempts", attempt)
+        with storage_io("create attempt workspace", workspace):
+            workspace.mkdir(parents=True, exist_ok=True)
+        caches = [NumpyEmbeddingStoreProvider(c) for c in self._caches(p)]
+        indexed = {} if expected is None else {s.slide_id: s for s in expected.slides}
+        slides: list[ExtractedSlide] = []
+        fates, synthetic = Counter[str](), set[bool]()
+        for record, row in zip(p.bound.eligible(), rows, strict=True):
+            bound_source = bind_source(
+                Path(row["source"]), row["sha256"], workspace, what=f"slide {record.slide_id}"
+            )
+            with bound_source:
+                provider = CachedStoreProvider(
+                    NumpyEmbeddingStoreProvider(
+                        p.layout.stores, observer=SourceCheck(bound_source)
+                    ),
+                    caches,
+                )
+                chosen: CachedStoreProvider | IndexedStoreCheck = provider
+                if expected is not None:
+                    chosen = IndexedStoreCheck(provider, indexed[record.slide_id])
+                service = EmbeddingService(
+                    imaging=platform.imaging,
+                    runner=platform.runner,
+                    stores=lambda _out, prov=chosen: prov,  # type: ignore[misc]
+                )
+                source = ImageSource(
+                    ImageId(row["image_id"]), bound_source.reader_path, KNOWN_MODALITIES["wsi"]
+                )
+                outcome = service.run(source, pipeline, p.layout.stores, overrides=p.overrides)
+                bound_source.check()
+            m = outcome.manifest
+            if not isinstance(m, EmbeddingManifest):
+                raise ProjectContractError("research projects produce identity-version-1 stores")
+            store_id = m.store.store_id
+            metrics = outcome.payload.metrics
+            fates[
+                "reused_from_cache"
+                if store_id in provider.reused_from_cache
+                else "reused_in_project"
+                if metrics.reused_finalized_store
+                else "resumed"
+                if metrics.patches_resumed
+                else "created"
+            ] += 1
+            synthetic.add(m.encoder.synthetic)
+            slides.append(
+                ExtractedSlide(
+                    slide_id=record.slide_id,
+                    image_id=row["image_id"],
+                    sha256=row["sha256"],
+                    store_id=store_id,
+                    run_identity=m.run_identity,
+                    content_digest=m.content_digest,
+                    rows=m.row_count,
+                )
+            )
+        with contextlib.suppress(OSError):
+            workspace.rmdir()  # only if empty: bound views are removed as each slide ends
+        return slides, fates, synthetic
+
     # ------------------------------------------------------------------ train
 
     def _experiment_inputs(
-        self, p: Prepared, *, write: bool, required: bool = True
+        self, p: Prepared, *, write: bool, attempt: str | None, required: bool = True
     ) -> ExperimentInputs | None:
         """The SPEC-007 inputs generated from the bound dataset and the extraction index:
         content-addressed, deterministic, and (when `write` is false) required to exist with
-        exactly the bytes this configuration generates."""
+        exactly the bytes this configuration generates. With `attempt`, the index is verified
+        against the current reader first (`_read_index`)."""
         index_path = _index_path(p)
         if not index_path.exists():
             if not required:
                 return None
             raise ProjectPrerequisiteError("no extraction for this configuration; run extract")
-        index = self._read_index(p, index_path)
+        index = self._read_index(p, index_path, attempt)
         labels_data = table_bytes(
             LABEL_COLUMNS, DatasetService.label_table(p.bound, index.store_map())
         )
@@ -810,10 +911,10 @@ class ResearchProjectService:
         return tuple(dict.fromkeys(notes))
 
     def train(self, path: Path) -> dict[str, object]:
-        with self._command(path, "train") as (p, _):
+        with self._command(path, "train") as (p, attempt):
             # Re-checked: an extraction index may come from an engineering run of this project.
             self._require_scientific_inputs(p)
-            ctx = self._experiment_inputs(p, write=True)
+            ctx = self._experiment_inputs(p, write=True, attempt=attempt)
             assert ctx is not None
             mil = self._mil([p.layout.stores, *self._caches(p)], p.layout.checkpoints)
             try:
@@ -883,12 +984,12 @@ class ResearchProjectService:
     # ------------------------------------------------------------------ evaluate and report
 
     def _trained(
-        self, p: Prepared
+        self, p: Prepared, attempt: str
     ) -> tuple[
         ExperimentInputs, Any, MILDatasetManifest, SplitManifest, ExperimentRecord, MILParts
     ]:
         """The written experiment of this configuration, verified; never trains."""
-        ctx = self._experiment_inputs(p, write=False)
+        ctx = self._experiment_inputs(p, write=False, attempt=attempt)
         assert ctx is not None
         mil = self._mil([p.layout.stores, *self._caches(p)], p.layout.checkpoints)
         try:
@@ -961,8 +1062,8 @@ class ResearchProjectService:
             )
 
     def evaluate(self, path: Path) -> dict[str, object]:
-        with self._command(path, "evaluate") as (p, _):
-            _, _, dataset, split, record, mil = self._trained(p)
+        with self._command(path, "evaluate") as (p, attempt):
+            _, _, dataset, split, record, mil = self._trained(p, attempt)
             target = _experiment_dir(p, record.experiment_identity) / (
                 f"{p.science.science_id}-evaluation.json"
             )
@@ -1035,8 +1136,8 @@ class ResearchProjectService:
             }
 
     def report(self, path: Path) -> dict[str, object]:
-        with self._command(path, "report") as (p, _):
-            _, _, dataset, split, record, mil = self._trained(p)
+        with self._command(path, "report") as (p, attempt):
+            _, _, dataset, split, record, mil = self._trained(p, attempt)
             mil.bags.close()
             target = _experiment_dir(p, record.experiment_identity) / (
                 f"{p.science.science_id}-evaluation.json"

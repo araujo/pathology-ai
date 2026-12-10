@@ -1,0 +1,65 @@
+TASK-010-004-C — first runs during consolidation (2026-12-09), preserved verbatim in substance.
+Paths are shown relative to the repository; temporary pytest directories are omitted.
+
+== C-I1 (extraction index verification)
+Existing project suites after the change (before new tests):
+  pytest tests/integration/test_research_projects.py test_research_project_isolation.py
+         test_reader_identity_compatibility.py test_scientific_format_eligibility.py
+         test_independent_instances.py
+  -> 54 passed in 258.79s (no existing test changed)
+New tests/integration/test_extraction_index_compatibility.py, first run:
+  -> 5 passed in 49.30s
+Sanity check of the "verified without encoding" test (temporary file, deleted, not committed):
+  patching TorchEncoder.encode_batch to raise and running a FRESH extraction raised the
+  patched AssertionError("encoded") -> the patch reaches the encoder in use, so the reuse
+  test is meaningful.
+
+== C-I2 (storage reserve)
+tests/contract/test_instance_preflight.py with 22 new cases, first run:
+  -> 46 passed in 0.30s
+Full static check afterwards (uv run mypy):
+  tests/contract/test_instance_preflight.py:207: error: No overload variant of "map" matches
+  argument types ... (test code: map(str, report["warnings"]) on an `object` value)
+  Found 1 error in 1 file (checked 256 source files)
+  Fix: assert the value is a list, join with a generator. Re-run: mypy clean; 46 passed.
+Code finding (fixed): `storage_reserve` accepted any str.isdigit() value; "²" passes
+  isdigit() and made int() raise an uncaught ValueError (exit 1, traceback), and Arabic-Indic
+  digits were silently accepted. Now ASCII digits only; covered by the invalid-value cases.
+
+== C-I3 (profile activation)
+ruff check (before the first run):
+  UP031 Use format specifiers instead of percent format (driver string). Rewritten.
+tests/integration/test_researcher_profile_activation.py, first run:
+  FAILED test_the_researcher_entry_point_never_discovers_gpus[operator-environment]
+  FAILED test_the_researcher_entry_point_never_discovers_gpus[instance-root]
+    assert ['infrastruct...er_processes'] == []
+    Left contains 4 more items, first extra item: 'infrastructure.gpu_inventory'
+    (exit codes [0,0,0,0,0] and the fake nvidia-smi marker absent were already asserted
+    and passed)
+  FAILED test_a_broken_instance_root_refuses_every_project_command
+    AssertionError: validate  assert (4 == 3)
+  3 failed, 1 passed in 26.10s
+Diagnosis:
+  1-2. FINDING (documentation, not behaviour): the composition root bootstrap.py imports
+       infrastructure.supervisor and infrastructure.worker at module level; supervisor imports
+       gpu_inventory and worker_processes. Import trace:
+         gpu_inventory <- supervisor; worker_processes <- supervisor; supervisor <- bootstrap;
+         worker <- bootstrap
+       No GPU listing call happens (nvidia-smi never ran). The 010-004 claim "the project path
+       imports no GPU inventory" holds for the project modules' own imports (static test) but
+       not for the process. Test changed to assert calls (spies on query_gpus, build_slots,
+       restrict_to_visible), the grant module, nvidia-smi and torch.cuda.is_initialized().
+       bootstrap.py not changed (unrelated refactoring).
+  3.   Test defect: `validate` on a never-initialized project reports the missing `init`
+       (PROJECT_PREREQUISITE, exit 4) before the preflight. Test now initializes first, then
+       checks init / validate / extract / train with every broken value.
+Second run: 4 passed in 19.57s.
+
+== C-I5 (inventory)
+Manual check (scratch directory, nothing committed): UNI variant of the synthetic binary
+example, no checkpoint declared, no PATHOLOGY_AI_CHECKPOINTS:
+  init 0
+  validate 0  execution_status engineering, extraction_blockers []
+  plan 0      extract: missing, blockers []
+  -> a missing UNI checkpoint is not reported before extract (recorded in the inventory §3.7,
+     §11; behaviour not changed).

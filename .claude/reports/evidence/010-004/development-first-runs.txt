@@ -1,0 +1,10 @@
+# Unit 010-004 development first runs (all test defects; no production defect). Preserved per TASK-010-004 §12.
+test_gpu_grants::test_operator_managed_behaviour_is_unchanged - JobSpecError "requested GPUs are not available here": CUDA_VISIBLE_DEVICES=1,4 was still set when selecting UUID 7; the refusal is the correct unchanged SPEC-009 behaviour. Test now asserts it, then unsets the variable.
+test_gpu_grants::test_instance_lock_namespace_is_private_and_unambiguous - FileExistsError: the namespace had already been created (0700) by an earlier refused call; test now only loosens its mode.
+test_instance_preflight::test_permissions_and_ownership_are_refused_with_reasons - RecursionError: monkeypatched os.geteuid called itself (instance.os is the os module); real uid captured first.
+test_independent_instances (pause hook) - AttributeError: NumpyEmbeddingStore has no store_id; uses header.store_id.
+test_independent_instances::test_contention... - IndexError parsing attempt records (a per-attempt working directory has no phase suffix); then ResourceWarning (unclosed pipes of the killed child) under filterwarnings=error; pipes now drained with communicate().
+test_independent_instances::test_an_interrupted_training_restarts_from_the_beginning - checkpoint ids differed: two materialize() calls write different CZI bytes, hence different datasets and identities. The interrupted project now shares the reference project's dataset through variant(); experiment identity asserted equal first.
+test_independent_instances::test_the_acknowledgement_never_enters_an_identity - PROJECT_PREREQUISITE: validate needs init; init added.
+Full-suite static check - mypy strict: 2 attr-defined errors in test_independent_instances.py (monkeypatching names the module does not export); switched to string targets. Fixed after the full suites; the file was re-run (5 passed) and the static checks re-run clean.
+Production text correction before the runs: the storage warning claimed project extraction stops at the reserve (only the SPEC-009 worker does); reworded.

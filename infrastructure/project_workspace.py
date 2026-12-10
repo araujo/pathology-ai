@@ -44,6 +44,7 @@ from pathlib import Path
 
 from domain.embedding import EmbeddingStoreHeader, RecoveryPolicy, StoreState
 from domain.errors import (
+    DomainError,
     EmbeddingStoreCorruptError,
     EmbeddingStoreIncompatibleError,
     EmbeddingStoreIncompleteError,
@@ -52,7 +53,7 @@ from domain.errors import (
     ProjectPrerequisiteError,
 )
 from domain.hashing import digest, to_canonical
-from domain.research_project import PROJECT_FILE, ProjectIdentity
+from domain.research_project import PROJECT_FILE, ExtractedSlide, ProjectIdentity
 from infrastructure.durable import publish_new, storage_io
 from infrastructure.embedding_store import HEADER, NumpyEmbeddingStore, NumpyEmbeddingStoreProvider
 from infrastructure.locking import ExclusiveFileLock, lock_path
@@ -361,6 +362,58 @@ class CachedStoreProvider:
         if cache is None:
             raise EmbeddingStoreIncompleteError(f"no store {store_id} in the project or cache")
         return cache.open_existing(store_id)
+
+
+class StaleIndexError(Exception):
+    """A slide no longer derives the store its extraction index names (C-I1); turned into a
+    `PROJECT_PROVENANCE` refusal by the project service."""
+
+
+class IndexedStoreCheck:
+    """Store provider for extraction index verification (C-I1, TASK-010-004-C).
+
+    The run must derive exactly the store the index names for this slide, and that store must
+    already be finalized and intact (in the project or a read-only cache): it is then reused
+    through `CachedStoreProvider`, whose reuse path re-verifies its content and finalized
+    manifest. Anything else is refused before a store is created, resumed or a patch encoded.
+    """
+
+    def __init__(self, inner: CachedStoreProvider, slide: ExtractedSlide) -> None:
+        self._inner = inner
+        self._slide = slide
+
+    @property
+    def format(self) -> str:
+        return self._inner.format
+
+    def open(
+        self, header: EmbeddingStoreHeader, *, recovery: RecoveryPolicy
+    ) -> NumpyEmbeddingStore:
+        indexed = self._slide.store_id
+        if header.store_id != indexed:
+            raise StaleIndexError(
+                f"slide {self._slide.slide_id} now derives embedding store {header.store_id}, "
+                f"the index names {indexed}"
+            )
+        try:
+            existing = self._inner.open_existing(indexed)
+        except DomainError as exc:
+            raise StaleIndexError(
+                f"store {indexed} of slide {self._slide.slide_id}: {exc}"
+            ) from None
+        try:
+            ins = existing.inspect()
+        finally:
+            existing.close()
+        if ins.corrupt or ins.state is not StoreState.FINALIZED:
+            raise StaleIndexError(
+                f"store {indexed} of slide {self._slide.slide_id} is not finalized and intact "
+                f"({ins.state.value})"
+            )
+        return self._inner.open(header, recovery=recovery)
+
+    def open_existing(self, store_id: str) -> NumpyEmbeddingStore:
+        return self._inner.open_existing(store_id)
 
 
 def cache_candidates(cache: Path, image_ids: set[str]) -> list[str]:

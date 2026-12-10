@@ -1,0 +1,7 @@
+== ruff check
+All checks passed!
+== ruff format --check
+371 files already formatted
+== mypy
+Success: no issues found in 256 source files
+(final tree including all Part C documents; pytest suites ran on the identical code tree, fingerprint 96a8aa51…f372)

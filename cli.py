@@ -15,6 +15,7 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from application.mil_training import EvaluationOutcome, TrainingOutcome
 from application.runner import ExecutionRequest
@@ -1366,17 +1367,63 @@ def _deliver_and_apply(run: Path, request: dict[str, object]) -> dict[str, objec
     return {"delivered": path.name, "applied": True, "results": mine}
 
 
-def _orchestrate_run(args: argparse.Namespace) -> dict[str, object]:
+def _orchestrate_slots(args: argparse.Namespace) -> tuple[Any, Path | None, str | None]:
+    """Slots and device-lock namespace for `run` / `reconcile`.
+
+    Operator-managed (no `$PATHOLOGY_AI_INSTANCE_ROOT`): SPEC-009 behaviour, unchanged.
+    Independent instance (SPEC-010 Unit 010-004, F-10-1): only explicitly granted GPUs
+    (`CUDA_VISIBLE_DEVICES` and the instance grant file; zero without either), `--gpus` is
+    `none`, `all` (= the grant) or a count, and locks live in the instance's private namespace.
+    """
     import os
+
+    from domain.errors import InstancePreflightError
+    from infrastructure.gpu_grant import (
+        GRANT_FILE,
+        effective_grant,
+        ensure_lock_namespace,
+        select_gpus,
+    )
+    from infrastructure.gpu_inventory import build_slots, query_gpus, restrict_to_visible
+    from infrastructure.instance import instance_root, preflight
+
+    root = instance_root()
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if root is None:
+        devices = restrict_to_visible(query_gpus(), visible)
+        slots = build_slots(devices, gpus=args.gpus, cpu_slots=args.cpu_slots, mps=args.mps)
+        return slots, args.device_lock_dir, args.device_lock_mode
+    if args.device_lock_mode == "shared" or os.environ.get("PATHOLOGY_AI_DEVICE_LOCK_MODE") not in (
+        None,
+        "private",
+    ):
+        raise InstancePreflightError(
+            "an independent instance uses the private lock mode; the shared mode belongs to "
+            "operator-managed hosts (SPEC-009)"
+        )
+    locks = ensure_lock_namespace(root)
+    if args.device_lock_dir is not None and Path(args.device_lock_dir).resolve() != locks:
+        raise InstancePreflightError(
+            f"--device-lock-dir must be the instance's private namespace {locks} (or omitted)"
+        )
+    preflight(
+        artifact_root=Path(args.run), read_roots={}, ephemeral_ack=False, estimate_bytes=None,
+        instance=root,
+    ).require()  # fmt: skip
+    grant = effective_grant(query_gpus(), visible, root / GRANT_FILE)
+    chosen = select_gpus(grant, args.gpus)
+    slots = build_slots(chosen, gpus="all", cpu_slots=args.cpu_slots, mps=args.mps)
+    return slots, locks, "private"
+
+
+def _orchestrate_run(args: argparse.Namespace) -> dict[str, object]:
 
     from bootstrap import build_supervisor
     from domain.orchestration import StorageReserve
-    from infrastructure.gpu_inventory import build_slots, query_gpus, restrict_to_visible
     from infrastructure.orchestration_status import report
     from infrastructure.supervisor import ingest_inbox
 
-    devices = restrict_to_visible(query_gpus(), os.environ.get("CUDA_VISIBLE_DEVICES"))
-    slots = build_slots(devices, gpus=args.gpus, cpu_slots=args.cpu_slots, mps=args.mps)
+    slots, lock_dir, lock_mode = _orchestrate_slots(args)
     if not slots:
         raise ExecutionUnsupportedError("no execution slots: give --gpus, --cpu-slots or --mps")
     supervisor = build_supervisor(
@@ -1388,8 +1435,8 @@ def _orchestrate_run(args: argparse.Namespace) -> dict[str, object]:
         lease_s=args.lease,
         poll_s=args.poll,
         cancel_grace_s=args.grace,
-        device_lock_directory=args.device_lock_dir,
-        device_lock_mode=args.device_lock_mode,
+        device_lock_directory=lock_dir,
+        device_lock_mode=lock_mode,
     )
     try:
         if args.command == "reconcile":
@@ -1471,7 +1518,12 @@ def orchestrate_main(argv: Sequence[str] | None = None) -> int:
         )
         run_arg(r)
         r.add_argument("--root", type=Path, default=None)
-        r.add_argument("--gpus", default="all", help="all, none, or GPU UUIDs (comma-separated)")
+        r.add_argument(
+            "--gpus",
+            default="all",
+            help="all, none, or GPU UUIDs (comma-separated); with $PATHOLOGY_AI_INSTANCE_ROOT: "
+            "none, all (= the instance's explicit grant) or a count",
+        )
         r.add_argument("--cpu-slots", type=int, default=0)
         r.add_argument("--mps", action="store_true")
         r.add_argument("--reserve", type=_bytes, default=10 * 2**30)

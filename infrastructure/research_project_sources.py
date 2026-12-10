@@ -15,7 +15,10 @@ default that can change a result, and a value is declared in exactly one place:
     mil:         {architecture, hyperparameters, compatibility_policy, training}
     evaluation:  {partitions: [validation, test], metrics: [...]}
     resources:   {device: cpu, gpus: 0}
-    artifacts:   {root, embedding_cache}                     cache optional, read-only
+    artifacts:   {root, embedding_cache, ephemeral_storage_acknowledged}
+                                                             cache optional, read-only; the
+                                                             acknowledgement (default false) is
+                                                             operational (Unit 010-004 preflight)
     provenance:  {description, limitations: [...], references: [...]}
 
 `task`, `labels`, `filters` and `split` are parsed by the existing task-binding parser
@@ -134,6 +137,9 @@ class ProjectSources:
     evaluation: EvaluationSpec
     artifacts_root: str
     embedding_cache: Path | None
+    # Operational (ADR-010B D4): tmpfs / overlay storage accepted for engineering use. Never part
+    # of a digest, never a deployment certification.
+    ephemeral_storage_acknowledged: bool = False
 
 
 def _override(doc: Any, where: str) -> tuple[str, str, ConfigValue]:
@@ -267,8 +273,12 @@ def load_project(path: Path) -> ProjectSources:
     r = _keys(d["resources"], "resources", {"device", "gpus"})
     resources = ExecutionResources(_str(r["device"], "resources.device"), r["gpus"])
 
-    a = _keys(d["artifacts"], "artifacts", {"root"}, {"embedding_cache"})
+    a = _keys(d["artifacts"], "artifacts", {"root"},
+              {"embedding_cache", "ephemeral_storage_acknowledged"})  # fmt: skip
     cache = a.get("embedding_cache")
+    ack = a.get("ephemeral_storage_acknowledged", False)
+    if not isinstance(ack, bool):
+        raise ProjectContractError("artifacts.ephemeral_storage_acknowledged must be true or false")
     pv = _keys(d["provenance"], "provenance", {"description"}, {"limitations", "references"})
     _strs(pv.get("references") or [], "provenance.references")
     return ProjectSources(
@@ -290,6 +300,7 @@ def load_project(path: Path) -> ProjectSources:
         embedding_cache=None
         if cache is None
         else resolve_path(cache, base, "artifacts.embedding_cache"),
+        ephemeral_storage_acknowledged=ack,
     )
 
 

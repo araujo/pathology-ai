@@ -177,8 +177,10 @@ class ProjectIdentity:
 
 @dataclass(frozen=True, slots=True)
 class ExecutionResources:
-    """What the project declares it needs. Enforcement of GPU grants belongs to Unit 010-004;
-    until then a research project requests no GPU and runs on CPU only (C-D1)."""
+    """What the project declares it needs. A research project runs on CPU only (C-D1) and
+    requests no GPU: CUDA is not authorized for scientific execution (N-6). Explicit GPU grants of
+    independent instances (Unit 010-004, F-10-1) govern the SPEC-009 supervisor's instance
+    profile, not research projects."""
 
     device: str
     gpus: int
@@ -201,8 +203,9 @@ class ExecutionResources:
             )
         if isinstance(self.gpus, bool) or not isinstance(self.gpus, int) or self.gpus != 0:
             raise ProjectContractError(
-                "resources.gpus must be 0: explicit GPU grants for independent instances are "
-                "Unit 010-004 (F-10-1); until then a project never acquires a GPU"
+                "resources.gpus must be 0: a research project runs on cpu and never acquires "
+                "a GPU (scientific CUDA is not authorized, N-6); F-10-1 GPU grants (Unit "
+                "010-004) never change that"
             )
 
 

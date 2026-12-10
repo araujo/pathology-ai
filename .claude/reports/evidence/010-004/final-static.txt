@@ -1,0 +1,12 @@
+== ruff check
+All checks passed!
+== ruff format --check
+368 files already formatted
+== mypy
+Found 2 errors in 1 file (checked 254 source files)
+
+== after the mypy fix (test file only; 2026-12-09)
+ruff check: All checks passed!
+ruff format --check: 368 files already formatted
+mypy: Success: no issues found in 254 source files
+pytest tests/integration/test_independent_instances.py: 5 passed
