@@ -1,7 +1,7 @@
 # Project Roadmap — Direction After SPEC-009
 
-**Recorded:** 2026-11-29, at the request of the architecture reviewer (SPEC-009 Unit 001 review). **Updated:** 2026-12-03 (SPEC-009 Unit 004 review §5: researcher experience); 2026-12-06 (priority change: researcher release before AGDX certification; SPEC-010 proposed); 2026-12-09 (TASK-010-004-C: G10-INSTANCE approved with conditions)
-**Status:** Direction. SPEC-010 is **accepted with conditions** (G10-ARCHITECTURE approved with conditions, 2026-12-06); Unit 010-001 is complete (G10-DATASET **approved**, 2026-12-07; `c053afe` published); Unit 010-002 (research project contract and `pathology-ai-project`) is complete (G10-PROJECT **approved with conditions**, 2026-12-08; consolidated and published); Unit 010-003 (format conformance) is complete (G10-FORMATS **approved with conditions**; consolidated under C-F1 … C-F5 and published as `bd4a938`, 2026-12-09); Unit 010-004 (independent researcher execution, TASK-010-004) is implemented and consolidated (TASK-010-004-C, `.claude/prompts/010-004-C-instance-consolidation.md`), G10-INSTANCE **approved with conditions** (final approval pending the inventory review), local commit not pushed; G10-RELEASE-CPU pending assessment (no operational AGDX release); Units 010-005, 010-006 are not authorized. SPEC-011 is not specified (interface inventory prepared in Unit 010-004 and reconciled by TASK-010-004-C: `011-researcher-interface-inventory.md`; the SPEC-011 task is to be established by the next architecture review).
+**Recorded:** 2026-11-29, at the request of the architecture reviewer (SPEC-009 Unit 001 review). **Updated:** 2026-12-03 (SPEC-009 Unit 004 review §5: researcher experience); 2026-12-06 (priority change: researcher release before AGDX certification; SPEC-010 proposed); 2026-12-09 (TASK-010-004-C: G10-INSTANCE approved with conditions); 2026-12-10 (TASK-011-000: SPEC-010 R1 complete and published; SPEC-011 planning)
+**Status:** Direction. SPEC-010 is **accepted with conditions** (G10-ARCHITECTURE approved with conditions, 2026-12-06); Unit 010-001 is complete (G10-DATASET **approved**, 2026-12-07; `c053afe` published); Unit 010-002 (research project contract and `pathology-ai-project`) is complete (G10-PROJECT **approved with conditions**, 2026-12-08; consolidated and published); Unit 010-003 (format conformance) is complete (G10-FORMATS **approved with conditions**; consolidated under C-F1 … C-F5 and published as `bd4a938`, 2026-12-09); Unit 010-004 (independent researcher execution) is **approved** (TASK-011-000, 2026-12-10), G10-INSTANCE **approved**; **SPEC-010 R1 implementation is complete** and published (`5fd3cd1` + documentation closure, fast-forward from `bd4a938`). G10-RELEASE-CPU, G10-RELEASE-GPU and G9-GPU-VALIDATION are **pending** (no operational AGDX release, no scientific validation claim); Units 010-005, 010-006 are not authorized. **SPEC-011 (Researcher Experience and Experiment Usability)** is in architecture planning (TASK-011-000, `.claude/prompts/011-000-spec-010-closure-and-researcher-experience.md`); no SPEC-011 implementation is authorized before G11-ARCHITECTURE.
 
 ## Current position (2026-12-06)
 
@@ -9,8 +9,8 @@
 |---|---|
 | SPEC-008 (SurGen MSI) | The **historical experimental baseline**. Phase C2 is paused (2 of 5 pilot WSIs pinned); Phase D has not started. The technical smoke E2E run passed (report 008-smoke-e2e) |
 | SPEC-009 (multi-GPU execution) | Units 001–004 approved with conditions. Unit 005-A approved and published. Units **005-B and 005-C deferred** (AGDX inventory, deployment and hardware validation). **G9-GPU-VALIDATION: PENDING.** Multi-GPU execution is NO-GO; production CUDA remains prohibited (N-6) |
-| SPEC-010 (multi-tissue onboarding, generic training) | **Accepted with conditions**: `.claude/specs/010-multi-tissue-dataset-onboarding.md`, ADR-010A/B, report 010-readiness-assessment, TASK-010-001. G10-ARCHITECTURE approved with conditions (D-1 … D-15, C-D1 … C-D5). Unit 010-001 complete (G10-DATASET approved, 2026-12-07). Unit 010-002 complete (G10-PROJECT approved with conditions, 2026-12-08). Unit 010-003 complete (G10-FORMATS approved with conditions; C-F1 … C-F5 consolidated and published, TASK-010-004). Unit 010-004 implemented and consolidated (TASK-010-004, TASK-010-004-C; report 010-004), G10-INSTANCE approved with conditions; G10-RELEASE-CPU / -GPU pending |
-| SPEC-011 (researcher experience) | Direction only; consumes the SPEC-010 project CLI |
+| SPEC-010 (multi-tissue onboarding, generic training) | **Accepted with conditions**: `.claude/specs/010-multi-tissue-dataset-onboarding.md`, ADR-010A/B, report 010-readiness-assessment, TASK-010-001. G10-ARCHITECTURE approved with conditions (D-1 … D-15, C-D1 … C-D5). Unit 010-001 complete (G10-DATASET approved, 2026-12-07). Unit 010-002 complete (G10-PROJECT approved with conditions, 2026-12-08). Unit 010-003 complete (G10-FORMATS approved with conditions; C-F1 … C-F5 consolidated and published, TASK-010-004). Unit 010-004 approved (TASK-011-000), G10-INSTANCE approved; **R1 implementation complete and published**; G10-RELEASE-CPU / -GPU pending |
+| SPEC-011 (researcher experience) | Architecture planning (TASK-011-000): thin researcher runner + Makefile over `pathology-ai-project` / `pathology-ai-dataset`, preflight and readiness, dataset EDA, templates, Portuguese documentation, researcher acceptance. STOP at G11-ARCHITECTURE |
 | Default identity version | 1 |
 
 ## Priority change (2026-12-06)
@@ -24,7 +24,7 @@ The immediate objective is now a **generic framework that researchers use indepe
 4. **Multilabel and ordinal classification** follow R1 (units 010-005, 010-006).
 
 ```text
-SPEC-010 R1 (010-001..004) ──▶ G10-RELEASE-CPU ──▶ SPEC-011 (make targets over the project CLI)
+SPEC-010 R1 (010-001..004, COMPLETE) ──▶ SPEC-011 (researcher experience; planning) ──▶ G10-RELEASE-CPU (pending)
                                      │
 researcher deployment phase: F-B7 fix ─▶ 005-B ─▶ 005-C ─▶ G9-GPU-VALIDATION ─┴─▶ G10-RELEASE-GPU (AGDX GPU research)
 ```
@@ -55,12 +55,12 @@ The framework must support independent research projects **without source-code c
 
 **The Makefile** is a thin operational interface over the existing CLIs and declarative configuration. It is not a scientific implementation layer: no protocol value, identity, numerical setting or scientific decision lives in it.
 
-**Milestones.** SPEC-010 is proposed; SPEC-011 is not specified. Neither is authorized or implemented:
+**Milestones.** *Historical wording (2026-12-03/06) kept below; current state:* SPEC-010 R1 is complete (2026-12-10); SPEC-011 is in architecture planning (TASK-011-000), not implemented:
 
 | Milestone | Scope |
 |---|---|
 | SPEC-010 — Multi-Tissue Dataset Onboarding and Generic Training Framework | **Proposed 2026-12-06.** Canonical dataset contract, task binding, research project contract and CLI, format coverage, independent researcher instances |
-| SPEC-011 — Researcher Experience and Project SDK | Project templates, `make setup / init / validate / train / evaluate / report` as thin wrappers over `pathology-ai-project`, reproducible reports. Multi-researcher *submission to a shared service* is replaced by independent instances (ADR-010B) |
+| SPEC-011 — Researcher Experience and Experiment Usability (renamed by TASK-011-000; earlier "and Project SDK") | Project templates, `make setup / init / validate / train / evaluate / report` as thin wrappers over `pathology-ai-project`, reproducible reports. Multi-researcher *submission to a shared service* is replaced by independent instances (ADR-010B) |
 
 **Unchanged.** SurGen remains the historical baseline. Future AGDX training targets new diseases and tissues, not SurGen retraining.
 

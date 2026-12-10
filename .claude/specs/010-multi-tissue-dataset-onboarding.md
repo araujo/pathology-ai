@@ -1,12 +1,12 @@
 # SPEC-010 — Multi-Tissue Dataset Onboarding and Generic Training Framework
 
-**Status:** Accepted with conditions (2026-12-06).
+**Status:** Accepted with conditions (2026-12-06). **R1 implementation COMPLETE** (TASK-011-000, 2026-12-10; §24). Not an operational AGDX release and not a scientific validation claim.
 - G10-ARCHITECTURE: **APPROVED WITH CONDITIONS** (2026-12-06). D-1 … D-12 as recommended in report §12; D-13 … D-15 decided as recorded in §17.
 - Unit 010-001: **COMPLETE**. G10-DATASET: **APPROVED** (final, 2026-12-07); consolidated baseline `c053afe` published (§19).
 - Unit 010-002: **COMPLETE**. G10-PROJECT: **APPROVED WITH CONDITIONS** (2026-12-08); consolidated and published (§20; report `.claude/reports/010-002-implementation-report.md` §17).
-- Unit 010-003: G10-FORMATS **APPROVED WITH CONDITIONS** (TASK-010-004 §1); consolidated under C-F1 … C-F5 (2026-12-09, §22; report `.claude/reports/010-003-implementation-report.md` Part C) and published as `bd4a938` (fast-forward `2b592ef..bd4a938`), the Unit 010-004 baseline.
-- Unit 010-004: **implemented and consolidated** (TASK-010-004, TASK-010-004-C; report `.claude/reports/010-004-implementation-report.md`); G10-INSTANCE **APPROVED WITH CONDITIONS** (TASK-010-004-C, 2026-12-09), C-I1 … C-I5 consolidated (§23); local consolidation commit, **not pushed**; final G10-INSTANCE approval, G10-RELEASE-CPU assessment and the SPEC-011 task belong to the next architecture review.
-- Units 010-005, 010-006 and SPEC-011: not authorized.
+- Unit 010-003: G10-FORMATS **APPROVED WITH CONDITIONS** (TASK-010-004 §1); confirmed by TASK-011-000 as APPROVED for the validated format and variant scope only; consolidated under C-F1 … C-F5 (2026-12-09, §22; report `.claude/reports/010-003-implementation-report.md` Part C) and published as `bd4a938` (fast-forward `2b592ef..bd4a938`), the Unit 010-004 baseline.
+- Unit 010-004: **APPROVED** (TASK-011-000, 2026-12-10; report `.claude/reports/010-004-implementation-report.md` Part D); G10-INSTANCE **APPROVED** (earlier: approved with conditions, TASK-010-004-C), C-I1 … C-I5 and A1 … A20 accepted, I-1 … I-10 individually ratified, DC-1 … DC-4 ratified subject to SPEC-011 requirements (§24). Consolidation `5fd3cd1` and the documentation closure published (§24).
+- Units 010-005, 010-006: not authorized. SPEC-011 (researcher experience): architecture planning authorized by TASK-011-000, no implementation. G10-RELEASE-CPU, G10-RELEASE-GPU, G9-GPU-VALIDATION: **PENDING**.
 **Priority:** P0 (the researcher release now precedes AGDX hardware certification)
 **Dependencies:** SPEC-003 (readers), SPEC-004 (preprocessing), SPEC-005/006 (embeddings), SPEC-007 (MIL), SPEC-008 (governance patterns; protocol unchanged), SPEC-009 Units 001–004 and 005-A (storage, identity, numerics, orchestration)
 **Decisions:** ADR-010A (canonical dataset contract and task binding), ADR-010B (independent researcher instances and project isolation)
@@ -211,9 +211,9 @@ Unit 010-001 is specified in `.claude/prompts/010-001-multi-tissue-foundation.md
 | G10-ARCHITECTURE | Spec, ADR-010A/B and the assessment reviewed; D-1 … D-15 decided | **APPROVED WITH CONDITIONS** (2026-12-06) | D-1 … D-12 as recommended (report §12), D-13 … D-15 (§17); C-D1 … C-D5 (§18, recorded 2026-12-07) |
 | G10-DATASET | 010-001 acceptance (task document §8) | **APPROVED** (final, 2026-12-07) | I-1 approved; I-2 approved with conditions; R-1 … R-4 accepted; C-D2, C-D3, C-D5 verified in Unit 010-001; C-D1, C-D4 recorded as requirements (report 010-001 §10); §19 |
 | G10-PROJECT | Two synthetic projects run validate → report end to end on CPU; isolation tests pass | **APPROVED WITH CONDITIONS** (2026-12-08) | C-D1, C-D4, C-D5 propagation met; TASK-010-002 A1 … A10 PASS; P-1 approved; P-2, P-3 approved with conditions, verified (report 010-002 §17); CPU-only until Unit 010-004 |
-| G10-FORMATS | Per format: conformance suite passes on an authorized real fixture; matrix updated | **APPROVED WITH CONDITIONS** (TASK-010-004 §1, 2026-12-09); C-F1 … C-F5 consolidated (§22). Real-fixture validated: Aperio JPEG single/multi-level, JPEG 2000 33005 and 33003 multi-level (F-SVS-01…04); generic TIFF JPEG/YCbCr except physical spacing (F-TIFF-01). No complete target dataset certified | `generic-tiff` stays `unverified` (never scientifically eligible) until a real file with valid spatial metadata passes; F-1…F-7 ratified; R-1 (smaller-axis downsample), R-2 (sub-pixel provenance), R-3 (0.05–20 µm/px generic-TIFF plausibility range: adapter policy, not a scanner or biological specification) ratified subject to C-F1, C-F2; matrices `.claude/architecture/010-format-compatibility.md` |
-| G10-INSTANCE | Preflight refuses every detectable unsupported configuration (ADR-010B table); an instance never selects an ungranted GPU (fake inventories, no CUDA); two instances run concurrently without interference; TASK-010-004 A1 … A20 | **APPROVED WITH CONDITIONS** (TASK-010-004-C, 2026-12-09); C-I1 … C-I5 consolidated (§23); final approval pending review of the interface inventory (A20) and of I-1 … I-10 | F-10-1, D-13, D-15; C-D1, C-D4; I-1 … I-10 (ADR-010B D11, report 010-004 Part C) resubmitted individually; actual notebook environment UNVERIFIED (D-14) |
-| G10-RELEASE-CPU | DATASET, PROJECT, INSTANCE, and at least one non-CZI format SUPPORTED | PENDING (assessment at the next review; facts in §23) | C-D1: separate from GPU release. Not an operational AGDX release: no research-status project executed end to end, no dataset onboarded, notebook compatibility unverified |
+| G10-FORMATS | Per format: conformance suite passes on an authorized real fixture; matrix updated | **APPROVED WITH CONDITIONS** (TASK-010-004 §1, 2026-12-09); C-F1 … C-F5 consolidated (§22). **TASK-011-000: APPROVED for the validated format and variant scope only.** Real-fixture validated: Aperio JPEG single/multi-level, JPEG 2000 33005 and 33003 multi-level (F-SVS-01…04); generic TIFF JPEG/YCbCr except physical spacing (F-TIFF-01). No complete target dataset certified | `generic-tiff` stays `unverified` (never scientifically eligible) until a real file with valid spatial metadata passes; F-1…F-7 ratified; R-1 (smaller-axis downsample), R-2 (sub-pixel provenance), R-3 (0.05–20 µm/px generic-TIFF plausibility range: adapter policy, not a scanner or biological specification) ratified subject to C-F1, C-F2; matrices `.claude/architecture/010-format-compatibility.md` |
+| G10-INSTANCE | Preflight refuses every detectable unsupported configuration (ADR-010B table); an instance never selects an ungranted GPU (fake inventories, no CUDA); two instances run concurrently without interference; TASK-010-004 A1 … A20 | **APPROVED** (final, TASK-011-000, 2026-12-10; approved with conditions by TASK-010-004-C, 2026-12-09); C-I1 … C-I5 and A1 … A20 accepted (§23, §24) | F-10-1, D-13, D-15; C-D1, C-D4; I-1 … I-10 individually ratified; DC-1 … DC-4 ratified subject to SPEC-011 (R-11-2, R-11-3); actual notebook environment UNVERIFIED (D-14) |
+| G10-RELEASE-CPU | DATASET, PROJECT, INSTANCE, and at least one non-CZI format SUPPORTED | **PENDING** (not decided by TASK-011-000; facts in §23, §24) | C-D1: separate from GPU release. Not an operational AGDX release: no research-status project executed end to end, no dataset onboarded, notebook compatibility unverified |
 | G10-RELEASE-GPU | RELEASE-CPU **and** F-B7 corrected **and** 005-B/005-C completed in the researcher deployment phase, with a scope covering the notebook environment (D-14) **and** G9-GPU-VALIDATION **and** a scientific-CUDA authorization (N-6) | PENDING; outside SPEC-010 | C-D1 |
 | G9-GPU-VALIDATION (SPEC-009) | Hardware validation | **PENDING** | Not changed by SPEC-010 |
 
@@ -234,7 +234,7 @@ Report §11.3 is normative. Synthetic fixtures and existing authorized local fix
 | `make evaluate PROJECT=x` | `pathology-ai-project evaluate …` |
 | `make report PROJECT=x` | `pathology-ai-project report …` (JSON + Markdown facts; rendering is SPEC-011) |
 
-The Makefile passes the project path and nothing else. *Superseded in detail by the reconciled interface inventory (`.claude/architecture/011-researcher-interface-inventory.md`, TASK-010-004-C): the target names above are proposals, not existing capabilities; wrappers must also activate the instance profile explicitly and fail closed without it (inventory §6.5).*
+The Makefile passes the project path and nothing else. *Superseded by SPEC-011 (`.claude/specs/011-researcher-experience.md`, planning under TASK-011-000). Superseded in detail by the reconciled interface inventory (`.claude/architecture/011-researcher-interface-inventory.md`, TASK-010-004-C): the target names above are proposals, not existing capabilities; wrappers must also activate the instance profile explicitly and fail closed without it (inventory §6.5).*
 
 ## 14. Constraints and governance
 
@@ -374,3 +374,21 @@ Readiness distinctions (no operational AGDX release is claimed):
 | GPU scientific authorization | None (N-6); G10-RELEASE-GPU and G9-GPU-VALIDATION PENDING |
 
 Multilabel and ordinal classification remain outside R1 (Units 010-005, 010-006 not authorized). C2 paused; Phase D unstarted; SPEC-011 not started.
+
+## 24. TASK-011-000: SPEC-010 closure (2026-12-10)
+
+Authority: `.claude/prompts/011-000-spec-010-closure-and-researcher-experience.md` (persisted verbatim). Recorded verdict:
+
+- Accepted: the reconciled interface inventory, report 010-004, consolidation commit `5fd3cd1`.
+- **Unit 010-004: APPROVED.** C-I1 … C-I5: ACCEPTED. A1 … A20: ACCEPTED (A20 = the inventory).
+- **I-1 … I-10: individually RATIFIED** (ADR-010B D11; report 010-004 §16), including I-5 (grants govern the supervisor's instance profile; research projects CPU-only), I-8 (storage refusal only at the reserve; extraction estimate a warning), I-9 (preflight for every project) and I-10 (acknowledgement in the project file, operational).
+- **DC-1 … DC-4: RATIFIED**, subject to the researcher-interface requirements of SPEC-011: DC-1 (`plan` does not verify the index) with R-11-3 (status must not claim verified reuse); DC-3 (`validate` exit 0 with preflight refusals) with R-11-2 (readiness decided from structured output).
+- **G10-INSTANCE: APPROVED. G10-FORMATS: APPROVED for the validated format and variant scope only. SPEC-010 R1 implementation: COMPLETE.**
+- G10-RELEASE-CPU, G10-RELEASE-GPU, G9-GPU-VALIDATION: **PENDING**. Not an operational AGDX release; not a scientific validation claim.
+
+Accepted validation of `5fd3cd1` (report 010-004 §18): default 1617 passed / 161 skipped; extended 1670 / 108; extended with all authorized real fixtures 1730 / 48; 0 failures; ruff, format and strict mypy clean; C2 11/11; smoke listing unchanged; historical identities and storage goldens unchanged. The code and tests of `5fd3cd1` are the validated tree (fingerprint re-computed, report 010-004 §23.2).
+
+Documentation corrections (no runtime or test change): report 010-004 §22 diff statistics (actual `bd4a938..5fd3cd1`: 31 files, 9 modified, 22 added, +4629 / −128) and header; ephemeral acknowledgement = engineering execution only (not enforced on the status: finding R-11-6 for SPEC-011); research projects with ineligible formats are refused, not downgraded; wrapper exit codes (direct runner vs GNU Make); identity annotations (inventory §3.9). Historical findings, first-run failures and limitations kept.
+
+**Publication.** `5fd3cd1` and the documentation closure commit are published to `origin/main` by a normal fast-forward push from `bd4a938`; the resulting baseline is the **published SPEC-010 baseline** for SPEC-011. The closure commit's own identifier is recorded in the SPEC-011 planning package (`.claude/specs/011-researcher-experience.md`, baseline line) and the delivery record (a commit cannot contain its own hash).
+

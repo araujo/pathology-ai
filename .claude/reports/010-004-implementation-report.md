@@ -3,9 +3,9 @@
 **Date:** 2026-12-09
 **Authority:** `.claude/prompts/010-004-independent-instance-execution.md` (persisted verbatim before any code change)
 **Published baseline (TASK-010-004 §1):** `2b592ef`. **Unit 010-003 consolidation commit:** `bd4a938` (fast-forward `2b592ef..bd4a938`) = **Unit 010-004 baseline**.
-**Gate:** G10-INSTANCE — **APPROVED WITH CONDITIONS** (TASK-010-004-C, 2026-12-09); conditions C-I1 … C-I5 consolidated in **Part C** (§12 onwards), which supersedes §6, §7 and §9 where they differ. Final approval pending the architecture review of the interface inventory and of I-1 … I-10. Unit 010-004 is committed locally (consolidation commit), **not pushed**.
+**Gate:** G10-INSTANCE — **APPROVED** (final, TASK-011-000, 2026-12-10; earlier: APPROVED WITH CONDITIONS, TASK-010-004-C, 2026-12-09). Conditions C-I1 … C-I5 consolidated in **Part C** (§12 onwards), which supersedes §6, §7 and §9 where they differ; closure recorded in **Part D** (§23 onwards). Unit 010-004: **APPROVED**. Consolidation commit `5fd3cd1` and the documentation closure commit published by fast-forward (§24).
 **Consolidation authority:** `.claude/prompts/010-004-C-instance-consolidation.md` (TASK-010-004-C, persisted verbatim).
-**Files changed (uncommitted, vs `bd4a938`):** `cli.py`, `domain/errors.py`, `domain/research_project.py`, `infrastructure/{instance,gpu_grant}.py` (new), `infrastructure/research_project_{service,sources}.py`, `tests/contract/{test_gpu_grants,test_instance_preflight}.py` (new), `tests/integration/test_independent_instances.py` (new); documents: this report, `011-researcher-interface-inventory.md` (new), ADR-010B (D11), SPEC-010 (§11, §22), roadmap; evidence `evidence/010-004/final-*`, `development-first-runs.txt`.
+**Files changed (as committed in `5fd3cd1`, vs `bd4a938`; `git diff --stat`): 31 files, 9 modified, 22 added, +4629 / −128 lines.** Modified: `cli.py`, `domain/errors.py`, `domain/research_project.py`, `infrastructure/{project_workspace,research_project_service,research_project_sources}.py`, ADR-010B, SPEC-010, roadmap. Added: `infrastructure/{instance,gpu_grant}.py`; `tests/contract/{test_gpu_grants,test_instance_preflight}.py`; `tests/integration/{test_independent_instances,test_extraction_index_compatibility,test_researcher_profile_activation}.py`; this report; `011-researcher-interface-inventory.md`; the persisted TASK-010-004-C; 12 sanitized evidence files (`evidence/010-004/{final,c-final}-{default,extended,extended-real,integrity,static}.txt`, `development-first-runs.txt`, `c-first-runs.txt`). *The line first written here (before Part C) listed only the Unit 010-004 working tree as "uncommitted"; it is replaced by the committed figures (§23.2).*
 **Kept:** no AGDX access, SSH, inventory or NVIDIA workload; CUDA never initialized; F-B7 not implemented; SPEC-009 005-B/005-C not executed; no download; no real-cohort training or SurGen retraining; no C2, SPEC-008 or default-identity change; no runtime dependency; no SPEC-011, Makefile or central service. G9-GPU-VALIDATION PENDING; C2 paused; Phase D unstarted.
 
 ---
@@ -137,7 +137,7 @@ All runs under `caffeinate -dims`, same environments as §1.1, on the Unit 010-0
 - **Fake GPU inventories only.** Grant tests do not initialize CUDA and are not hardware certification.
 - **Cross-researcher coordination is not provided:** private namespaces coordinate one instance; GPU exclusivity and storage quotas belong to the notebook environment. Checks are application-level, not OS security.
 - **Storage:** `statvfs` free space does not see per-user quotas; the reserve default (max(10 GiB, 5 %)) may refuse small notebooks until `$PATHOLOGY_AI_STORAGE_RESERVE_BYTES` is set; the extraction estimate is unavailable for pipelines that declare no `embedding_dim` (the UNI pipeline).
-- **Persistence:** the framework does not guarantee that project or artifact directories survive notebook termination; the ephemeral acknowledgement is not a deployment certification.
+- **Persistence:** the framework does not guarantee that project or artifact directories survive notebook termination; the ephemeral acknowledgement is not a deployment certification. *Clarified (TASK-011-000):* the acknowledgement permits engineering execution only; the code states this in a preflight warning but does not force `execution_status: engineering` (inventory §7, finding R-11-6).
 - **MIL training** restarts from epoch 0 after interruption (no optimizer-state continuation).
 - ~~**C-F2 limitation:** a project's own extraction index written before the 010-003 upgrade is reused as-is (no such project known).~~ Resolved by C-I1 (§13): every reusing command verifies the index against the current reader.
 - **UNI research projects** were not executed end to end (no checkpoint configured; no download authorized). *Correction (C-I5): no test validates a UNI project; a manual check showed `validate` reports no blocker when no UNI checkpoint is declared (inventory §3.7).*
@@ -314,7 +314,7 @@ Decisions taken during this consolidation (also for review):
 | A17 | Unverified formats / engineering artifacts not silently scientific | C-F3 tests | PASS |
 | A18 | Binary and multiclass CPU workflows | `test_research_projects`; A11 | PASS |
 | A19 | Identities, storage goldens, C2, smoke unchanged | goldens in every suite; C2 11/11 and listing before/after (§18) | PASS |
-| A20 | SPEC-011 inventory complete and grounded | `.claude/architecture/011-researcher-interface-inventory.md`, reconciled (C-I5; §19) | DELIVERED — pending architecture review |
+| A20 | SPEC-011 inventory complete and grounded | `.claude/architecture/011-researcher-interface-inventory.md`, reconciled (C-I5; §19) | **ACCEPTED** (TASK-011-000; delivered here pending review) |
 
 ## 18. C-I4 — final validation
 
@@ -353,7 +353,7 @@ All runs on the final working tree (Unit 010-004 + Part C; the code and tests of
 | C-I2 | default and override ratified; valid / invalid / negative / boundary / small volume / messages / units / no guarantee; capacity vs free vs quotas documented | `instance.storage_reserve`, `preflight`; docstring; inventory §7; §14 | `test_instance_preflight` (+22) | MET (quotas, ENOSPC not certified) |
 | C-I3 | no fallback to unrestricted GPU discovery; operator mode preserved; activation documented; SPEC-011 wrapper requirements | §15; inventory §6; ADR-010B D12 | `test_researcher_profile_activation` (4); `test_gpu_grants` | MET (with the import correction) |
 | C-I4 | full validation on the final tree, caffeinate, first runs, reconciliation, changed tests, no regeneration | §18 | `evidence/010-004/c-*` | MET |
-| C-I5 | inventory verified against code; all required sections; non-existing functionality explicit | inventory | inventory §12 | MET (delivered for review) |
+| C-I5 | inventory verified against code; all required sections; non-existing functionality explicit | inventory | inventory §12, §13 | MET — **ACCEPTED** (TASK-011-000) |
 
 ## 21. Readiness distinctions and remaining AGDX certification prerequisites
 
@@ -372,6 +372,51 @@ Remaining prerequisites before any AGDX certification or researcher GPU release:
 
 ## 22. Publication
 
-Diff against `bd4a938` reviewed (26 files: 8 modified, 18 new — code, tests, documents, sanitized evidence, the persisted TASK-010-004-C). Sanitization scan: no home or temporary paths, user names, tokens, keys; no WSI, checkpoint, embedding, prediction or file above 200 kB; evidence paths rewritten to `~` / `<tmp>`. Separate local commit "SPEC-010: complete independent researcher instance execution", no Co-Authored-By trailer; identifier given in the delivery message (a commit cannot contain its own hash). **Not pushed**; no force-push or history rewrite.
+Diff against `bd4a938` reviewed (~~26 files: 8 modified, 18 new~~ **corrected in §23.2: 31 files, 9 modified, 22 added, +4629 / −128** — code, tests, documents, sanitized evidence, the persisted TASK-010-004-C). Sanitization scan: no home or temporary paths, user names, tokens, keys; no WSI, checkpoint, embedding, prediction or file above 200 kB; evidence paths rewritten to `~` / `<tmp>`. Separate local commit "SPEC-010: complete independent researcher instance execution", no Co-Authored-By trailer; identifier given in the delivery message (a commit cannot contain its own hash). **Not pushed**; no force-push or history rewrite.
 
 **STOP.** Not pushed. SPEC-011 not started. C2 paused; Phase D unstarted; G9-GPU-VALIDATION PENDING. The next architecture review finalizes G10-INSTANCE, assesses G10-RELEASE-CPU, authorizes publication and establishes the SPEC-011 task.
+
+---
+
+# Part D — TASK-011-000: SPEC-010 closure (2026-12-10)
+
+Authority: `.claude/prompts/011-000-spec-010-closure-and-researcher-experience.md` (persisted verbatim before any change). Documentation only: no runtime, test, identity or artifact change. Parts A–C above are kept as the historical record (first-run failures, findings and limitations included); where they differ, this part prevails.
+
+## 23. Architecture verdict and reconciliation
+
+### 23.1 Verdict (recorded)
+
+| Item | Verdict |
+|---|---|
+| Unit 010-004 | **APPROVED** |
+| C-I1 … C-I5 | ACCEPTED |
+| A1 … A20 | ACCEPTED (A20 included) |
+| I-1 … I-10 | **individually RATIFIED** (each row of §16, including I-5, I-8, I-9 and I-10 that were pending) |
+| DC-1 … DC-4 | RATIFIED, subject to the researcher-interface requirements of SPEC-011 (TASK-011-000 §5–§6: R-11-2 readiness from structured output for DC-3; R-11-3 index status for DC-1) |
+| G10-INSTANCE | **APPROVED** |
+| G10-FORMATS | APPROVED for the validated format and variant scope only |
+| SPEC-010 R1 implementation | **COMPLETE** |
+| G10-RELEASE-CPU, G10-RELEASE-GPU, G9-GPU-VALIDATION | PENDING |
+
+Not an operational AGDX release and not a scientific validation claim.
+
+### 23.2 Verification of `5fd3cd1` and corrected diff statistics
+
+- `5fd3cd1` is the accepted consolidation: its parent is `bd4a938`; the working tree was clean.
+- Code and tests match the validated tree: the C-I4 fingerprint (SHA-256 over the sorted `shasum -a 256` listing of every tracked and untracked non-`.claude/` file) recomputed at `5fd3cd1` = `96a8aa5147cf…55f372`, identical to the value recorded before the suites (§18).
+- Static checks re-run at `5fd3cd1`: ruff clean; 372 files formatted (371 + the persisted TASK-011-000); strict mypy clean on 256 source files. Full suites not re-run (the accepted counts of §18 apply to the identical code tree).
+- **Actual `git diff --stat bd4a938..5fd3cd1`: 31 files changed, 4629 insertions, 128 deletions; 9 modified, 22 added** (list in the header). The §22 figure "26 files: 8 modified, 18 new" was wrong by one modified and four added files; it gave no file list, so which files it omitted cannot be reconstructed. The committed set: 9 modified (6 code, 3 documents), 22 added (2 code, 5 test modules, 3 documents, 12 evidence files).
+
+### 23.3 Documentation corrections (TASK-011-000 §2 items 8–11)
+
+| Item | Correction | Where |
+|---|---|---|
+| 8 | The ephemeral acknowledgement permits engineering execution only; as implemented it is a preflight warning and does not force the status (gap R-11-6 for SPEC-011) | §7; inventory §7; ADR-010B D13 |
+| 9 | Research projects containing ineligible formats or variants are **refused** at `extract`/`train`; `validate`/`plan` only preview `execution_status: engineering`; never a silent downgrade | inventory §8 |
+| 10 | Direct runners preserve child exit codes; GNU Make exits with its own failure status | inventory §6.5 item 4 |
+| 11 | Identity annotations reconciled with the actual construction (`science_id`/`extraction_id` digest every override; store run identity excludes batch sizes and memory budgets, includes tissue and plan budgets) | inventory §3, §3.4, §3.9 |
+
+## 24. Publication
+
+Recorded in SPEC-010 §24 after the push (the closure commit cannot contain its own hash): fast-forward publication of `5fd3cd1` and the documentation closure commit; outgoing diff inspected for private paths, credentials, restricted weights, WSIs, embeddings and predictions.
+
